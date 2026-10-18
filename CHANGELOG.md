@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Check the type of `N` when creating an `ICCBased` color space ([#1252](http3://github.com/pdfminer/pdfminer.six/pull/1253))
 - Endless recursion issue with circular or corrupted `Prev` chains in cross-refeerence tables ([#1253](https://github.com/pdfminer/pdfminer.six/pull/1253))
 - WinAnsiEncoding code 0xAD decoded as space instead of hyphen ([#1291](https://github.com/pdfminer/pdfminer.six/pull/1291))
+- Escape font names, pattern names and text taken from the PDF in the HTML, hOCR and XML output so a crafted PDF cannot inject markup or script into the converted document ([#1304](https://github.com/pdfminer/pdfminer.six/pull/1304))
 
 ## [20260107]
 
