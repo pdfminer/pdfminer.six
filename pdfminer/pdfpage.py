@@ -189,6 +189,7 @@ class PDFPage:
     def _parse_mediabox(self, value: Any) -> Rect:
         us_letter = (0.0, 0.0, 612.0, 792.0)
 
+        value = resolve1(value)
         if value is None:
             log.warning(
                 "MediaBox missing from /Page (and not inherited), "
@@ -197,19 +198,20 @@ class PDFPage:
             return us_letter
 
         try:
-            return parse_rect(resolve1(val) for val in resolve1(value))
+            return parse_rect(resolve1(val) for val in value)
 
         except PDFValueError:
             log.warning("Invalid MediaBox in /Page, defaulting to US Letter")
             return us_letter
 
     def _parse_cropbox(self, value: Any, mediabox: Rect) -> Rect:
+        value = resolve1(value)
         if value is None:
             # CropBox is optional, and MediaBox is used if not specified.
             return mediabox
 
         try:
-            return parse_rect(resolve1(val) for val in resolve1(value))
+            return parse_rect(resolve1(val) for val in value)
 
         except PDFValueError:
             log.warning("Invalid CropBox in /Page, defaulting to MediaBox")
