@@ -10,7 +10,7 @@ from typing import (
 
 from pdfminer.pdfcolor import PDFColorSpace
 from pdfminer.pdfexceptions import PDFTypeError, PDFValueError
-from pdfminer.pdffont import PDFFont
+from pdfminer.pdffont import PDFFont, PDFType3Font
 from pdfminer.pdfinterp import Color, PDFGraphicState
 from pdfminer.pdftypes import PDFStream
 from pdfminer.utils import (
@@ -378,7 +378,10 @@ class LTChar(LTComponent, LTText):
         else:
             # horizontal
             descent = font.get_descent() * fontsize
-            bbox = (0, descent + rise, self.adv, descent + rise + fontsize)
+            # A zero-height Type 3 FontBBox can indicate unavailable metrics.
+            font_height = font.get_height() if isinstance(font, PDFType3Font) else 0.0
+            height = font_height * fontsize if font_height != 0 else fontsize
+            bbox = (0, descent + rise, self.adv, descent + rise + height)
         (a, b, c, d, _e, _f) = self.matrix
         self.upright = a * d * scaling > 0 and b * c <= 0
         (x0, y0, x1, y1) = apply_matrix_rect(self.matrix, bbox)

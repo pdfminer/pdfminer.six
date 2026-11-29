@@ -1086,10 +1086,9 @@ class PDFType3Font(PDFSimpleFont):
         widths: dict[str | int, float] = {
             i + firstchar: w for (i, w) in enumerate(width_list)
         }
-        if "FontDescriptor" in spec:
-            descriptor = dict_value(spec["FontDescriptor"])
-        else:
-            descriptor = {"Ascent": 0, "Descent": 0, "FontBBox": spec["FontBBox"]}
+        descriptor = dict_value(spec.get("FontDescriptor", {}))
+        if "FontBBox" in spec:
+            descriptor = {**descriptor, "FontBBox": spec["FontBBox"]}
         PDFSimpleFont.__init__(self, descriptor, widths, spec)
         self.matrix = cast(Matrix, tuple(list_value(spec.get("FontMatrix"))))
         (_, self.descent, _, self.ascent) = self.bbox
