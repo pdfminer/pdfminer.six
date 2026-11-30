@@ -47,6 +47,50 @@ class TestPaintPath:
         analyzer.paint_path(PDFGraphicState(), False, False, False, path)
         assert len(analyzer.cur_item._objs) == 3
 
+    def test_paint_path_implicitly_closed_quadrilateral(self):
+        """Via https://github.com/pdfminer/pdfminer.six/issues/904"""
+
+        def parse(path, fill):
+            analyzer = self._get_analyzer()
+            analyzer.cur_item = LTContainer([0, 1000, 0, 1000])
+            analyzer.paint_path(PDFGraphicState(), False, fill, False, path)
+            return list(map(type, analyzer.cur_item._objs))
+
+        # A filled subpath is implicitly closed (ISO 32000-1, 8.5.3.1), so a
+        # four-point filled path with square coordinates paints a rectangle
+        # even though it carries no `h` operator.
+        assert parse(
+            [
+                ("m", 306, 690),
+                ("l", 424, 690),
+                ("l", 424, 691),
+                ("l", 306, 691),
+            ],
+            True,
+        ) == [LTRect]
+
+        # Without a fill an `mlll` path is an open quadrilateral, as before.
+        assert parse(
+            [
+                ("m", 306, 690),
+                ("l", 424, 690),
+                ("l", 424, 691),
+                ("l", 306, 691),
+            ],
+            False,
+        ) == [LTCurve]
+
+        # Filled but not axis-aligned: still a curve, not a rectangle.
+        assert parse(
+            [
+                ("m", 306, 690),
+                ("l", 424, 690),
+                ("l", 424, 691),
+                ("l", 300, 691),
+            ],
+            True,
+        ) == [LTCurve]
+
     def test_paint_path_quadrilaterals(self):
         """Via https://github.com/pdfminer/pdfminer.six/issues/473"""
 

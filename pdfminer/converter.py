@@ -183,7 +183,13 @@ class PDFLayoutAnalyzer(PDFTextDevice):
                 )
                 self.cur_item.add(line)
 
-            elif shape in {"mlllh", "mllll"}:
+            elif shape in {"mlllh", "mllll"} or (shape == "mlll" and fill):
+                if shape == "mlll":
+                    # A subpath that is filled (or used for clipping) is
+                    # implicitly closed (ISO 32000-1, 8.5.3.1): the end point is
+                    # connected back to the start point. Without this, a filled
+                    # rectangle drawn as `mlll` was reported as an open curve.
+                    pts.append(pts[0])
                 (x0, y0), (x1, y1), (x2, y2), (x3, y3), _ = pts
 
                 is_closed_loop = pts[0] == pts[4]
