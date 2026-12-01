@@ -113,13 +113,13 @@ class PDFLayoutAnalyzer(PDFTextDevice):
         evenodd: bool,
         path: Sequence[PathSegment],
     ) -> None:
-        """Paint paths described in section 4.4 of the PDF reference manual"""
+        """Paint paths as described in ISO 32000-2:2020, 8.5.3"""
         shape = "".join(x[0] for x in path)
 
         if shape[:1] != "m":
-            # Per PDF Reference Section 4.4.1, "path construction operators may
-            # be invoked in any sequence, but the first one invoked must be m
-            # or re to begin a new subpath." Since pdfminer.six already
+            # Per ISO 32000-2:2020, 8.5.2.1, "The path construction operators
+            # may be invoked in any sequence, but the first one invoked shall
+            # be m or re to begin a new subpath." Since pdfminer.six already
             # converts all `re` (rectangle) operators to their equivalent
             # `mlllh` representation, paths ingested by `.paint_path(...)` that
             # do not begin with the `m` operator are invalid.
@@ -136,7 +136,7 @@ class PDFLayoutAnalyzer(PDFTextDevice):
             # point-position, its position is (by definition) equal to the
             # subpath's starting point.
             #
-            # And, per Section 4.4's Table 4.9, all other path commands place
+            # And, per ISO 32000-2:2020, Table 58, all other path commands place
             # their point-position in their final two arguments. (Any preceding
             # arguments represent control points on Bézier curves.)
             raw_pts = [
@@ -185,10 +185,11 @@ class PDFLayoutAnalyzer(PDFTextDevice):
 
             elif shape in {"mlllh", "mllll"} or (shape == "mlll" and fill):
                 if shape == "mlll":
-                    # A subpath that is filled (or used for clipping) is
-                    # implicitly closed (ISO 32000-1, 8.5.3.1): the end point is
-                    # connected back to the start point. Without this, a filled
-                    # rectangle drawn as `mlll` was reported as an open curve.
+                    # ISO 32000-2:2020, 8.5.3.3.1: "Any subpaths that are open
+                    # shall be implicitly closed before they are filled". The
+                    # closing point is added to the local `pts` only;
+                    # `original_path` keeps the operators the content stream
+                    # actually contains.
                     pts.append(pts[0])
                 (x0, y0), (x1, y1), (x2, y2), (x3, y3), _ = pts
 
@@ -196,7 +197,13 @@ class PDFLayoutAnalyzer(PDFTextDevice):
                 has_square_coordinates = (
                     x0 == x1 and y1 == y2 and x2 == x3 and y3 == y0
                 ) or (y0 == y1 and x1 == x2 and y2 == y3 and x3 == x0)
-                if is_closed_loop and has_square_coordinates:
+                # A degenerate subpath (all four points at the same coordinates)
+                # is not a rectangle. 8.5.3.3.1 only says that it "shall be
+                # considered to enclose the single device pixel lying under that
+                # point; the result is device-dependent and not generally
+                # useful", so there is no LTRect of zero extent to report.
+                is_degenerate = x0 == x2 and y0 == y2
+                if is_closed_loop and has_square_coordinates and not is_degenerate:
                     rect = LTRect(
                         gstate.linewidth,
                         (*pts[0], *pts[2]),

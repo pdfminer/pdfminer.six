@@ -56,9 +56,9 @@ class TestPaintPath:
             analyzer.paint_path(PDFGraphicState(), False, fill, False, path)
             return list(map(type, analyzer.cur_item._objs))
 
-        # A filled subpath is implicitly closed (ISO 32000-1, 8.5.3.1), so a
-        # four-point filled path with square coordinates paints a rectangle
-        # even though it carries no `h` operator.
+        # A filled subpath is implicitly closed (ISO 32000-2:2020, 8.5.3.3.1),
+        # so a four-point filled path with square coordinates paints a
+        # rectangle even though it carries no `h` operator.
         assert parse(
             [
                 ("m", 306, 690),
@@ -90,6 +90,37 @@ class TestPaintPath:
             ],
             True,
         ) == [LTCurve]
+
+    def test_paint_path_degenerate_and_trailing_point_subpaths(self):
+        """ISO 32000-2:2020, 8.5.3.3.1"""
+
+        def parse(path, fill):
+            analyzer = self._get_analyzer()
+            analyzer.cur_item = LTContainer([0, 1000, 0, 1000])
+            analyzer.paint_path(PDFGraphicState(), False, fill, False, path)
+            return analyzer.cur_item._objs
+
+        # A degenerate subpath encloses "the single device pixel lying under
+        # that point; the result is device-dependent and not generally useful",
+        # so no rectangle of zero extent is reported for it.
+        degenerate = [("m", 100, 100)] + [("l", 100, 100)] * 3
+        assert [type(o) for o in parse(degenerate, True)] == [LTCurve]
+        assert [type(o) for o in parse([*degenerate, ("h",)], True)] == [LTCurve]
+
+        # "if the last subpath in the path is a single-point open subpath
+        # (specified by a trailing m operator), it shall be disregarded and not
+        # considered to be part of the path" - so the rectangle is still one
+        # LTRect and the point does not turn into a second object.
+        with_trailing_point = [
+            ("m", 306, 690),
+            ("l", 424, 690),
+            ("l", 424, 691),
+            ("l", 306, 691),
+            ("m", 500, 500),
+        ]
+        objs = parse(with_trailing_point, True)
+        assert [type(o) for o in objs] == [LTRect]
+        assert objs[0].bbox == (306, 690, 424, 691)
 
     def test_paint_path_quadrilaterals(self):
         """Via https://github.com/pdfminer/pdfminer.six/issues/473"""
