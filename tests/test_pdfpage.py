@@ -14,3 +14,13 @@ class TestPdfPage:
             doc = PDFDocument(parser)
             for i, page in enumerate(PDFPage.create_pages(doc)):
                 assert page.label == expected_labels[i]
+
+    def test_malformed_object_stream_objid(self):
+        # A keyword used as an object ID in a malformed object stream must not
+        # propagate into the fallback cross-reference table.
+        path = absolute_sample_path("contrib/issue-1329-typeerror-objid.pdf")
+
+        with open(path, "rb") as fp:
+            parser = PDFParser(fp)
+            doc = PDFDocument(parser)
+            assert list(PDFPage.create_pages(doc)) == []
