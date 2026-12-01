@@ -311,15 +311,14 @@ def apply_matrix_rect(m: Matrix, rect: Rect) -> Rect:
         content.
     """
     (x0, y0, x1, y1) = rect
-    left_bottom = (x0, y0)
-    right_bottom = (x1, y0)
-    right_top = (x1, y1)
-    left_top = (x0, y1)
+    (a, b, c, d, e, f) = m
 
-    (left1, bottom1) = apply_matrix_pt(m, left_bottom)
-    (right1, bottom2) = apply_matrix_pt(m, right_bottom)
-    (right2, top1) = apply_matrix_pt(m, right_top)
-    (left2, top2) = apply_matrix_pt(m, left_top)
+    # Same as apply_matrix_pt() for each corner, inlined because this runs for
+    # every character.
+    (left1, bottom1) = (a * x0 + c * y0 + e, b * x0 + d * y0 + f)
+    (right1, bottom2) = (a * x1 + c * y0 + e, b * x1 + d * y0 + f)
+    (right2, top1) = (a * x1 + c * y1 + e, b * x1 + d * y1 + f)
+    (left2, top2) = (a * x0 + c * y1 + e, b * x0 + d * y1 + f)
 
     return (
         min(left1, left2, right1, right2),
