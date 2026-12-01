@@ -241,16 +241,18 @@ class PDFXRefFallback(PDFXRef):
                         raise PDFSyntaxError(f"N is not defined: {stream!r}") from None
                     n = 0
                 parser1 = PDFStreamParser(stream.get_data())
-                objs: list[int] = []
+                objs: list[object] = []
                 try:
                     while 1:
                         (_, obj) = parser1.nextobject()
-                        objs.append(cast(int, obj))
+                        objs.append(obj)
                 except PSEOF:
                     pass
                 n = min(n, len(objs) // 2)
                 for index in range(n):
-                    objid1 = objs[index * 2]
+                    objid1 = safe_int(objs[index * 2])
+                    if objid1 is None:
+                        continue
                     self.offsets[objid1] = (objid, index, 0)
 
 
