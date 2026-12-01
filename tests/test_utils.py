@@ -180,6 +180,8 @@ def test_apply_matrix_pt(m0: Matrix, p0: Point, expected: Point) -> None:
         ((1, 0, 0, 2, 0, 0), (0, 1, 2, 3), (0, 2, 2, 6)),
         # Rotate 90 degrees
         ((0, 1, 1, 0, 0, 0), (3, 4, 7, 6), (4, 3, 6, 7)),
+        # Rotate 90 degrees and translate
+        ((0, 1, 1, 0, 5, 7), (3, 4, 7, 6), (9, 10, 11, 14)),
         # Rotate 180 degrees, and swap min and max
         ((-1, 0, 0, -1, 0, 0), (3, 4, 7, 6), (-7, -6, -3, -4)),
         # Rotate 270 degrees, and swap min and max y-axis
