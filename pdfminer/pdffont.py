@@ -771,20 +771,21 @@ class TrueTypeFont:
             if not (platform_id == 0 or (platform_id == 3 and encoding_id in [1, 10])):
                 continue
             fp.seek(base_offset + st_offset)
+            subtable_char2gid: dict[int, int] = {}
             try:
                 (fmttype,) = struct.unpack(">H", fp.read(2))
                 if fmttype == 0:
-                    self.parse_cmap_format_0(fp, char2gid)
+                    self.parse_cmap_format_0(fp, subtable_char2gid)
                 elif fmttype == 2:
-                    self.parse_cmap_format_2(fp, char2gid)
+                    self.parse_cmap_format_2(fp, subtable_char2gid)
                 elif fmttype == 4:
-                    self.parse_cmap_format_4(fp, char2gid)
+                    self.parse_cmap_format_4(fp, subtable_char2gid)
                 elif fmttype == 6:
-                    self.parse_cmap_format_6(fp, char2gid)
+                    self.parse_cmap_format_6(fp, subtable_char2gid)
                 elif fmttype == 10:
-                    self.parse_cmap_format_10(fp, char2gid)
+                    self.parse_cmap_format_10(fp, subtable_char2gid)
                 elif fmttype == 12:
-                    self.parse_cmap_format_12(fp, char2gid)
+                    self.parse_cmap_format_12(fp, subtable_char2gid)
                 else:
                     raise AssertionError(str(("Unhandled", fmttype)))
             except struct.error:
@@ -795,6 +796,8 @@ class TrueTypeFont:
                     platform_id,
                     encoding_id,
                 )
+            else:
+                char2gid.update(subtable_char2gid)
         if not char2gid:
             raise TrueTypeFont.CMapNotFound
         # create unicode map

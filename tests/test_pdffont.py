@@ -163,6 +163,33 @@ def test_truetype_create_unicode_map_skips_truncated_subtable() -> None:
     assert unicode_map.get_unichr(5) == "A"
 
 
+def test_truetype_create_unicode_map_discards_partial_subtable() -> None:
+    """Mappings from a subtable that fails mid-parse are discarded."""
+    # Subtable 0: valid format 6 subtable mapping U+0041 ('A') -> GID 5
+    # Subtable 1: format 12 subtable declaring 2 groups; group 1 writes
+    # U+0041 -> GID 99 and U+0042 -> GID 100, then group 2 is truncated.
+    subtable0_offset = 4 + 2 * 8
+    format6 = struct.pack(">HHHHHH", 6, 12, 0, 0x41, 1, 5)
+    subtable1_offset = subtable0_offset + len(format6)
+    truncated_format12 = (
+        struct.pack(">HHIII", 12, 0, 40, 0, 2)
+        + struct.pack(">III", 0x41, 0x42, 99)
+        + b"\x00" * 4  # truncated second group (< 12 bytes)
+    )
+    cmap_data = (
+        struct.pack(">HH", 0, 2)
+        + struct.pack(">HHL", 0, 3, subtable0_offset)
+        + struct.pack(">HHL", 3, 10, subtable1_offset)
+        + format6
+        + truncated_format12
+    )
+    ttf = TrueTypeFont("PartialFormat12Font", BytesIO(_make_ttf_with_cmap(cmap_data)))
+    unicode_map = ttf.create_unicode_map()
+    assert unicode_map.get_unichr(5) == "A"
+    assert 99 not in unicode_map.cid2unichr
+    assert 100 not in unicode_map.cid2unichr
+
+
 def test_pdfcidfont_malformed_truetype_cmap_does_not_crash() -> None:
     """PDFCIDFont falls back to unicode_map=None when TrueType cmap is truncated."""
     ttf_data = _make_ttf_with_cmap(
