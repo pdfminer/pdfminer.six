@@ -35,7 +35,7 @@ from pdfminer.pdftypes import (
     stream_value,
     uint_value,
 )
-from pdfminer.psexceptions import PSEOF
+from pdfminer.psexceptions import PSEOF, PSException
 from pdfminer.psparser import KWD, LIT, literal_name
 from pdfminer.utils import (
     choplist,
@@ -231,27 +231,61 @@ class PDFXRefFallback(PDFXRef):
             self.offsets[objid] = (None, pos, genno)
             # expand ObjStm.
             parser.seek(pos)
-            (_, obj) = parser.nextobject()
+            try:
+                (_, obj) = parser.nextobject()
+            except (PSException, TypeError, ValueError):
+                if settings.STRICT:
+                    raise
+                log.debug(
+                    "Failed to parse object %d during fallback scan",
+                    objid,
+                    exc_info=True,
+                )
+                parser.seek(pos + len(line_bytes))
+                continue
             if isinstance(obj, PDFStream) and obj.get("Type") is LITERAL_OBJSTM:
                 stream = stream_value(obj)
+                stream.set_objid(objid, genno)
                 try:
-                    n = stream["N"]
+                    n_raw = stream["N"]
                 except KeyError:
                     if settings.STRICT:
                         raise PDFSyntaxError(f"N is not defined: {stream!r}") from None
-                    n = 0
-                parser1 = PDFStreamParser(stream.get_data())
-                objs: list[int] = []
+                    n_raw = 0
+                n = safe_int(n_raw)
+                if n is None:
+                    if settings.STRICT:
+                        raise PDFSyntaxError(f"Invalid N in ObjStm: {n_raw!r}")
+                    log.debug(
+                        "Skipping ObjStm %d with non-integer /N=%r in fallback scan",
+                        objid,
+                        n_raw,
+                    )
+                    continue
+                try:
+                    stream_data = stream.get_data()
+                except (PSException, TypeError, ValueError):
+                    if settings.STRICT:
+                        raise
+                    log.debug(
+                        "Failed to decode ObjStm %d during fallback scan",
+                        objid,
+                        exc_info=True,
+                    )
+                    continue
+                parser1 = PDFStreamParser(stream_data)
+                objs: list[object] = []
                 try:
                     while 1:
                         (_, obj) = parser1.nextobject()
-                        objs.append(cast(int, obj))
+                        objs.append(obj)
                 except PSEOF:
                     pass
                 n = min(n, len(objs) // 2)
                 for index in range(n):
-                    objid1 = objs[index * 2]
-                    self.offsets[objid1] = (objid, index, 0)
+                    objid1 = safe_int(objs[index * 2])
+                    if objid1 is not None:
+                        self.offsets[objid1] = (objid, index, 0)
 
 
 class PDFXRefStream(PDFBaseXRef):
@@ -699,6 +733,8 @@ class PDFDocument:
     ) -> None:
         """Set the document to use a given PDFParser object."""
         self.caching = caching
+        self._fallback = fallback
+        self._fallback_loaded = False
         self.xrefs: list[PDFBaseXRef] = []
         self.info = []
         self.catalog: dict[str, Any] = {}
@@ -722,6 +758,7 @@ class PDFDocument:
                 newxref = PDFXRefFallback()
                 newxref.load(parser)
                 self.xrefs.append(newxref)
+                self._fallback_loaded = True
 
         for xref in self.xrefs:
             trailer = xref.get_trailer()
@@ -829,6 +866,50 @@ class PDFDocument:
         (_, obj) = self._parser.nextobject()
         return obj
 
+    def _load_fallback_xref(self) -> PDFXRefFallback | None:
+        """Lazily build and append a fallback xref once when fallback is enabled."""
+        if not self._fallback or self._fallback_loaded or self._parser is None:
+            return None
+        self._fallback_loaded = True
+        log.debug("Loading fallback xref lazily")
+        prev_fallback = self._parser.fallback
+        # Keep exact stream lengths for encrypted documents so ObjStm streams
+        # can be decrypted accurately; use fallback scanning for unencrypted files.
+        if self.encryption is None:
+            self._parser.fallback = True
+        newxref = PDFXRefFallback()
+        try:
+            newxref.load(self._parser)
+        except (PSException, TypeError, ValueError):
+            log.debug("Fallback xref scan ended early", exc_info=True)
+        finally:
+            self._parser.fallback = prev_fallback
+        self.xrefs.append(newxref)
+        return newxref
+
+    def _getobj_from_xref(
+        self, xref: PDFBaseXRef, objid: int
+    ) -> tuple[object, int] | None:
+        """Resolve an object from a single xref, returning None if not usable."""
+        try:
+            (strmid, index, genno) = xref.get_pos(objid)
+        except KeyError:
+            return None
+        try:
+            if strmid is not None:
+                stream = stream_value(self.getobj(strmid))
+                obj = self._getobj_objstm(stream, index, objid)
+            else:
+                obj = self._getobj_parse(index, objid)
+                if self.decipher:
+                    obj = decipher_all(self.decipher, objid, genno, obj)
+
+            if isinstance(obj, PDFStream):
+                obj.set_objid(objid, genno)
+            return (obj, genno)
+        except (PSEOF, PDFSyntaxError):
+            return None
+
     # can raise PDFObjectNotFound
     def getobj(self, objid: int) -> object:
         """Get object from PDF
@@ -845,26 +926,20 @@ class PDFDocument:
             (obj, genno) = self._cached_objs[objid]
         else:
             for xref in self.xrefs:
-                try:
-                    (strmid, index, genno) = xref.get_pos(objid)
-                except KeyError:
-                    continue
-                try:
-                    if strmid is not None:
-                        stream = stream_value(self.getobj(strmid))
-                        obj = self._getobj_objstm(stream, index, objid)
-                    else:
-                        obj = self._getobj_parse(index, objid)
-                        if self.decipher:
-                            obj = decipher_all(self.decipher, objid, genno, obj)
-
-                    if isinstance(obj, PDFStream):
-                        obj.set_objid(objid, genno)
+                resolved = self._getobj_from_xref(xref, objid)
+                if resolved is not None:
+                    (obj, genno) = resolved
                     break
-                except (PSEOF, PDFSyntaxError):
-                    continue
             else:
-                raise PDFObjectNotFound(objid)
+                fallback_xref = self._load_fallback_xref()
+                resolved = (
+                    self._getobj_from_xref(fallback_xref, objid)
+                    if fallback_xref is not None
+                    else None
+                )
+                if resolved is None:
+                    raise PDFObjectNotFound(objid)
+                (obj, genno) = resolved
             log.debug("register: objid=%r: %r", objid, obj)
             if self.caching:
                 self._cached_objs[objid] = (obj, genno)
