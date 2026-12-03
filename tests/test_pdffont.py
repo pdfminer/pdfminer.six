@@ -1,12 +1,14 @@
+import struct
+from io import BytesIO
 from typing import Any
 
 import pytest
 
 from pdfminer.converter import PDFPageAggregator
 from pdfminer.layout import LAParams
-from pdfminer.pdffont import PDFCIDFont, PDFFont, get_widths
+from pdfminer.pdffont import PDFCIDFont, PDFFont, TrueTypeFont, get_widths
 from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
-from pdfminer.pdftypes import PDFObjRef
+from pdfminer.pdftypes import PDFObjRef, PDFStream
 from pdfminer.psparser import PSLiteral
 from tests.helpers import absolute_sample_path
 
@@ -89,3 +91,88 @@ def test_cmap_font_12():
         pdf_interpreter.process_page(pdf_page)
 
     assert pdf_device.get_result() is not None
+
+
+def _make_ttf_with_cmap(cmap_data: bytes, cmap_offset: int | None = None) -> bytes:
+    """Build a minimal TrueType font binary containing a single cmap table."""
+    # sfnt header (12 bytes) + 1 table record (16 bytes) = 28 bytes
+    offset = 28 if cmap_offset is None else cmap_offset
+    header = b"\x00\x01\x00\x00" + struct.pack(">HHHH", 1, 0, 0, 0)
+    table_record = struct.pack(">4sLLL", b"cmap", 0, offset, len(cmap_data))
+    return header + table_record + cmap_data
+
+
+@pytest.mark.parametrize(
+    "ttf_data",
+    [
+        # cmap offset points past EOF (header read fails)
+        _make_ttf_with_cmap(b"", cmap_offset=999),
+        # cmap header truncated (< 4 bytes)
+        _make_ttf_with_cmap(b"\x00\x00"),
+        # cmap declares 2 subtables but only 4 bytes follow
+        _make_ttf_with_cmap(struct.pack(">HH", 0, 2) + b"\x00\x03\x00\x01"),
+        # cmap subtable offset points past EOF (fmttype read fails; issue #1330)
+        _make_ttf_with_cmap(
+            struct.pack(">HH", 0, 1) + struct.pack(">HHL", 3, 1, 9999),
+        ),
+        # cmap format 0 subtable truncated mid-body
+        _make_ttf_with_cmap(
+            struct.pack(">HH", 0, 1)
+            + struct.pack(">HHL", 3, 1, 12)
+            + struct.pack(">HHH", 0, 262, 0)
+            + b"\x00" * 10,
+        ),
+        # cmap format 4 subtable truncated mid-body
+        _make_ttf_with_cmap(
+            struct.pack(">HH", 0, 1)
+            + struct.pack(">HHL", 3, 1, 12)
+            + struct.pack(">HHH", 4, 32, 0)
+            + struct.pack(">HHHH", 4, 0, 0, 0),
+        ),
+    ],
+    ids=[
+        "offset-past-eof",
+        "truncated-header",
+        "truncated-subtable-directory",
+        "subtable-offset-past-eof",
+        "truncated-format-0",
+        "truncated-format-4",
+    ],
+)
+def test_truetype_create_unicode_map_truncated_cmap(ttf_data: bytes) -> None:
+    """Regression test for https://github.com/pdfminer/pdfminer.six/issues/1330"""
+    ttf = TrueTypeFont("MalformedFont", BytesIO(ttf_data))
+    with pytest.raises(TrueTypeFont.CMapNotFound):
+        ttf.create_unicode_map()
+
+
+def test_truetype_create_unicode_map_skips_truncated_subtable() -> None:
+    """Valid subtables are still used when another subtable is truncated."""
+    # Subtable 0: Unicode subtable pointing past EOF (truncated)
+    # Subtable 1: Valid format 6 subtable mapping U+0041 ('A') -> GID 5
+    subtable_offset = 4 + 2 * 8
+    format6 = struct.pack(">HHHHHH", 6, 12, 0, 0x41, 1, 5)
+    cmap_data = (
+        struct.pack(">HH", 0, 2)
+        + struct.pack(">HHL", 3, 1, 9999)
+        + struct.pack(">HHL", 0, 3, subtable_offset)
+        + format6
+    )
+    ttf = TrueTypeFont("PartialFont", BytesIO(_make_ttf_with_cmap(cmap_data)))
+    unicode_map = ttf.create_unicode_map()
+    assert unicode_map.get_unichr(5) == "A"
+
+
+def test_pdfcidfont_malformed_truetype_cmap_does_not_crash() -> None:
+    """PDFCIDFont falls back to unicode_map=None when TrueType cmap is truncated."""
+    ttf_data = _make_ttf_with_cmap(
+        struct.pack(">HH", 0, 1) + struct.pack(">HHL", 3, 1, 9999),
+    )
+    spec = {
+        "BaseFont": PSLiteral("MalformedCID"),
+        "Encoding": PSLiteral("Identity-H"),
+        "CIDSystemInfo": {"Registry": b"Adobe", "Ordering": b"Identity"},
+        "FontDescriptor": {"FontFile2": PDFStream({}, ttf_data)},
+    }
+    font = PDFCIDFont(PDFResourceManager(), spec)
+    assert font.unicode_map is None

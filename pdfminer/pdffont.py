@@ -751,10 +751,18 @@ class TrueTypeFont:
         (base_offset, _length) = self.tables[b"cmap"]
         fp = self.fp
         fp.seek(base_offset)
-        (_version, nsubtables) = cast(tuple[int, int], struct.unpack(">HH", fp.read(4)))
         subtables: list[tuple[int, int, int]] = []
-        for _i in range(nsubtables):
-            subtables.append(struct.unpack(">HHL", fp.read(8)))
+        try:
+            (_version, nsubtables) = cast(
+                tuple[int, int], struct.unpack(">HH", fp.read(4))
+            )
+            for _i in range(nsubtables):
+                subtables.append(struct.unpack(">HHL", fp.read(8)))
+        except struct.error:
+            # Do not fail if there are not enough bytes to read. Even for
+            # corrupted PDFs we would like to get as much information as
+            # possible, so continue with any subtables already read.
+            pass
         char2gid: dict[int, int] = {}
         # Supports subtable type 0, 2, 4, 6, 10 and 12.
         for platform_id, encoding_id, st_offset in subtables:
@@ -763,21 +771,30 @@ class TrueTypeFont:
             if not (platform_id == 0 or (platform_id == 3 and encoding_id in [1, 10])):
                 continue
             fp.seek(base_offset + st_offset)
-            (fmttype,) = struct.unpack(">H", fp.read(2))
-            if fmttype == 0:
-                self.parse_cmap_format_0(fp, char2gid)
-            elif fmttype == 2:
-                self.parse_cmap_format_2(fp, char2gid)
-            elif fmttype == 4:
-                self.parse_cmap_format_4(fp, char2gid)
-            elif fmttype == 6:
-                self.parse_cmap_format_6(fp, char2gid)
-            elif fmttype == 10:
-                self.parse_cmap_format_10(fp, char2gid)
-            elif fmttype == 12:
-                self.parse_cmap_format_12(fp, char2gid)
-            else:
-                raise AssertionError(str(("Unhandled", fmttype)))
+            try:
+                (fmttype,) = struct.unpack(">H", fp.read(2))
+                if fmttype == 0:
+                    self.parse_cmap_format_0(fp, char2gid)
+                elif fmttype == 2:
+                    self.parse_cmap_format_2(fp, char2gid)
+                elif fmttype == 4:
+                    self.parse_cmap_format_4(fp, char2gid)
+                elif fmttype == 6:
+                    self.parse_cmap_format_6(fp, char2gid)
+                elif fmttype == 10:
+                    self.parse_cmap_format_10(fp, char2gid)
+                elif fmttype == 12:
+                    self.parse_cmap_format_12(fp, char2gid)
+                else:
+                    raise AssertionError(str(("Unhandled", fmttype)))
+            except struct.error:
+                log.warning(
+                    "Truncated cmap subtable in TrueType font %r "
+                    "(platform=%d, encoding=%d)",
+                    self.name,
+                    platform_id,
+                    encoding_id,
+                )
         if not char2gid:
             raise TrueTypeFont.CMapNotFound
         # create unicode map
