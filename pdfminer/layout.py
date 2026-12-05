@@ -1,5 +1,6 @@
 import heapq
 import logging
+import math
 from collections.abc import Iterable, Iterator, Sequence
 from typing import (
     Generic,
@@ -387,10 +388,16 @@ class LTChar(LTComponent, LTText):
         if y1 < y0:
             (y0, y1) = (y1, y0)
         LTComponent.__init__(self, (x0, y0, x1, y1))
+        # Font size is the em measured perpendicular to the writing direction.
         if font.is_vertical():
-            self.size = self.width
+            a, b, c, d = c, d, a, b
+        baseline_length = math.hypot(a, b)
+        if baseline_length:
+            em_height = (a / baseline_length) * d - (b / baseline_length) * c
         else:
-            self.size = self.height
+            # The baseline collapsed to a point. Only the em vector remains.
+            em_height = math.hypot(c, d)
+        self.size = abs(fontsize * em_height)
 
     def __repr__(self) -> str:
         return (

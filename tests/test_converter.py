@@ -4,6 +4,8 @@ from tempfile import TemporaryFile
 from pdfminer.converter import PDFConverter, PDFLayoutAnalyzer
 from pdfminer.high_level import extract_pages
 from pdfminer.layout import LTChar, LTContainer, LTCurve, LTLine, LTRect
+from pdfminer.pdfcolor import PREDEFINED_COLORSPACE
+from pdfminer.pdffont import PDFFont
 from pdfminer.pdfinterp import PDFGraphicState
 from tests.helpers import absolute_sample_path
 
@@ -296,6 +298,29 @@ def get_chars(el):
         yield el
     else:
         pass
+
+
+def test_rotated_character_font_size():
+    path = absolute_sample_path("contrib/issue-449-vertical.pdf")
+    page = next(extract_pages(path))
+    # The PDF uses 11.04 pt for every character, including the rotated text.
+    assert {round(char.size, 3) for char in get_chars(page)} == {11.04}
+
+
+def test_synthetic_italic_font_size():
+    char = LTChar(
+        matrix=(1, 0, 0.21256, 1, 0, 0),
+        font=PDFFont({}, {}),
+        fontsize=24,
+        scaling=1,
+        rise=0,
+        text="W",
+        textwidth=0.944,
+        textdisp=0,
+        ncs=PREDEFINED_COLORSPACE["DeviceGray"],
+        graphicstate=PDFGraphicState(),
+    )
+    assert char.size == 24
 
 
 class TestColorSpace:
