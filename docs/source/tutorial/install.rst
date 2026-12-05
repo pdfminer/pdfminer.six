@@ -19,6 +19,15 @@ Python package::
     pip install pdfminer.six
 
 
+Switching from the original pdfminer
+====================================
+
+The original pdfminer and pdfminer.six both use the ``pdfminer`` import
+name. Install pdfminer.six in a fresh virtual environment so the two
+packages do not overwrite each other’s files. Change your dependency from
+``pdfminer`` to ``pdfminer.six``, but keep imports such as
+``from pdfminer.pdfparser import PDFParser`` unchanged.
+
 Test pdfminer.six installation
 ==============================
 
