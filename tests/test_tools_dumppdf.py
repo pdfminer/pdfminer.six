@@ -1,8 +1,10 @@
+import os
 import tempfile
 import unittest
 
 import pytest
 
+from pdfminer.pdfexceptions import PDFIOError
 from tests.helpers import absolute_sample_path
 from tests.tempfilepath import TemporaryFilePath
 from tools import dumppdf
@@ -79,3 +81,64 @@ class TestDumpPDF(unittest.TestCase):
                         spam.strip(),
                         """<value><string size="5">de-DE</string></value>""",
                     )
+
+
+def write_pdf_with_embedded_file(directory, name, payload):
+    """Write a one page PDF with a single embedded file to `directory`.
+
+    The Filespec is object 5, so `dumppdf -E` writes it as `000005-<name>`.
+    """
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+        b"<< /Type /EmbeddedFile /Length %d >>\nstream\n%s\nendstream"
+        % (len(payload), payload),
+        b"<< /Type /Filespec /F (%s) /EF << /F 4 0 R >> >>" % name,
+    ]
+    pdf = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for objid, body in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf += b"%d 0 obj\n%s\nendobj\n" % (objid, body)
+    startxref = len(pdf)
+    pdf += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for offset in offsets:
+        pdf += b"%010d 00000 n \n" % offset
+    pdf += b"trailer\n<< /Size %d /Root 1 0 R >>\n" % (len(objects) + 1)
+    pdf += b"startxref\n%d\n%%%%EOF\n" % startxref
+
+    path = os.path.join(directory, "embedded.pdf")
+    with open(path, "wb") as fp:
+        fp.write(pdf)
+    return path
+
+
+class TestExtractEmbedded(unittest.TestCase):
+    def test_extracts_embedded_file(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            pdf = write_pdf_with_embedded_file(workdir, b"notes.txt", b"hello\n")
+            outdir = os.path.join(workdir, "out")
+
+            dumppdf.extractembedded(pdf, password="", extractdir=outdir)
+
+            self.assertEqual(os.listdir(outdir), ["000005-notes.txt"])
+            with open(os.path.join(outdir, "000005-notes.txt"), "rb") as fp:
+                self.assertEqual(fp.read(), b"hello\n")
+
+    def test_does_not_write_through_symlink(self):
+        """A symlink planted in the extraction directory must not be followed."""
+        with tempfile.TemporaryDirectory() as workdir:
+            pdf = write_pdf_with_embedded_file(workdir, b"notes.txt", b"hello\n")
+            outdir = os.path.join(workdir, "out")
+            os.mkdir(outdir)
+            target = os.path.join(workdir, "target.txt")
+            try:
+                os.symlink(target, os.path.join(outdir, "000005-notes.txt"))
+            except (AttributeError, NotImplementedError, OSError):
+                self.skipTest("symlinks are not available")
+
+            with pytest.raises(PDFIOError):
+                dumppdf.extractembedded(pdf, password="", extractdir=outdir)
+
+            self.assertFalse(os.path.exists(target))

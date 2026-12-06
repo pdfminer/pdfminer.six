@@ -224,12 +224,13 @@ def extractembedded(fname: str, password: str, extractdir: str) -> None:
                 "is not an EmbeddedFile",
             )
         path = os.path.join(extractdir, f"{objid:06d}-{filename}")
-        if os.path.exists(path):
-            raise PDFIOError(f"file exists: {path!r}")
-        print(f"extracting: {path!r}")
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "wb") as out:
-            out.write(fileobj.get_data())
+        try:
+            with open(path, "xb") as out:
+                print(f"extracting: {path!r}")
+                out.write(fileobj.get_data())
+        except FileExistsError:
+            raise PDFIOError(f"file exists: {path!r}") from None
 
     with open(fname, "rb") as fp:
         parser = PDFParser(fp)

@@ -149,7 +149,7 @@ class ImageWriter:
         data = image.stream.get_data()
 
         name, path = self._create_unique_image_name(image, ".jpg")
-        with open(path, "wb") as fp:
+        with open(path, "xb") as fp:
             if LITERAL_DEVICE_CMYK in image.colorspace:
                 try:
                     from PIL import Image, ImageChops  # type: ignore[import]
@@ -171,7 +171,7 @@ class ImageWriter:
         data = image.stream.get_data()
 
         name, path = self._create_unique_image_name(image, ".jp2")
-        with open(path, "wb") as fp:
+        with open(path, "xb") as fp:
             try:
                 from PIL import Image  # type: ignore[import]
             except ImportError as err:
@@ -189,7 +189,7 @@ class ImageWriter:
     def _save_jbig2(self, image: LTImage) -> str:
         """Save a JBIG2 encoded image"""
         name, path = self._create_unique_image_name(image, ".jb2")
-        with open(path, "wb") as fp:
+        with open(path, "xb") as fp:
             input_stream = BytesIO()
 
             global_streams = []
@@ -225,7 +225,7 @@ class ImageWriter:
     ) -> str:
         """Save a BMP encoded image"""
         name, path = self._create_unique_image_name(image, ".bmp")
-        with open(path, "wb") as fp:
+        with open(path, "xb") as fp:
             bmp = BMPWriter(fp, bits, width, height)
             data = image.stream.get_data()
             i = 0
@@ -239,7 +239,7 @@ class ImageWriter:
         name, path = self._create_unique_image_name(image, ".jpg")
         width, height = image.srcsize
         channels = len(image.stream.get_data()) / width / height / (image.bits / 8)
-        with open(path, "wb") as fp:
+        with open(path, "xb") as fp:
             try:
                 from PIL import (
                     Image,  # type: ignore[import]
@@ -271,7 +271,7 @@ class ImageWriter:
         ext = f".{image.bits}.{image.srcsize[0]}x{image.srcsize[1]}.img"
         name, path = self._create_unique_image_name(image, ext)
 
-        with open(path, "wb") as fp:
+        with open(path, "xb") as fp:
             fp.write(image.stream.get_data())
         return name
 
