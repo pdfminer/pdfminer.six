@@ -2,7 +2,7 @@ import itertools
 
 import pytest
 
-from pdfminer.pdfdocument import PDFDocument, PDFNoPageLabels
+from pdfminer.pdfdocument import PDFDocument, PDFNoPageLabels, PDFXRef
 from pdfminer.pdfexceptions import PDFObjectNotFound
 from pdfminer.pdfpage import PDFPage
 from pdfminer.pdfparser import PDFParser
@@ -11,6 +11,22 @@ from tests.helpers import absolute_sample_path
 
 
 class TestPdfDocument:
+    @pytest.mark.parametrize("stream_id", [42, 43])
+    def test_circular_object_stream(self, stream_id):
+        """Reject a cycle without hiding an older, valid compressed object."""
+        path = absolute_sample_path("contrib/issue-886-xref-stream-widths.pdf")
+        with open(path, "rb") as fp:
+            doc = PDFDocument(PDFParser(fp), caching=False)
+            xref = PDFXRef()
+            xref.offsets[42] = (stream_id, 0, 0)
+            xref.offsets[43] = (42, 0, 0)
+            xref.offsets[1] = (42, 0, 0)
+            doc.xrefs.insert(0, xref)
+
+            with pytest.raises(PDFObjectNotFound):
+                doc.getobj(42)
+            assert dict_value(doc.getobj(1))["Count"] == 1
+
     def test_get_zero_objid_raises_pdfobjectnotfound(self):
         with open(absolute_sample_path("simple1.pdf"), "rb") as in_file:
             parser = PDFParser(in_file)

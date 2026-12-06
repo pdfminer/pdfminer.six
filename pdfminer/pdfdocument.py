@@ -836,6 +836,10 @@ class PDFDocument:
         :raises PDFException if PDFDocument is not initialized
         :raises PDFObjectNotFound if objid does not exist in PDF
         """
+        return self._getobj(objid, allow_objstm=True)
+
+    def _getobj(self, objid: int, *, allow_objstm: bool) -> object:
+        """Resolve an object, optionally restricting lookup to uncompressed entries."""
         if not self.xrefs:
             raise PDFException("PDFDocument is not initialized")
         log.debug("getobj: objid=%r", objid)
@@ -851,7 +855,14 @@ class PDFDocument:
                     continue
                 try:
                     if strmid is not None:
-                        stream = stream_value(self.getobj(strmid))
+                        # An object stream cannot itself be in an object stream.
+                        if not allow_objstm:
+                            continue
+                        try:
+                            container = self._getobj(strmid, allow_objstm=False)
+                        except PDFObjectNotFound:
+                            continue
+                        stream = stream_value(container)
                         obj = self._getobj_objstm(stream, index, objid)
                     else:
                         obj = self._getobj_parse(index, objid)
