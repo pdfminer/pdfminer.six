@@ -4,7 +4,7 @@ import pytest
 
 from pdfminer.converter import PDFPageAggregator
 from pdfminer.layout import LAParams
-from pdfminer.pdffont import PDFCIDFont, PDFFont, get_widths
+from pdfminer.pdffont import PDFCIDFont, PDFFont, PDFType3Font, get_widths
 from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
 from pdfminer.pdftypes import PDFObjRef
 from pdfminer.psparser import PSLiteral
@@ -89,3 +89,68 @@ def test_cmap_font_12():
         pdf_interpreter.process_page(pdf_page)
 
     assert pdf_device.get_result() is not None
+
+
+def test_type3_font_descriptor_without_font_bbox(caplog):
+    """Regression test for https://github.com/pdfminer/pdfminer.six/issues/1162"""
+    orig_descriptor: dict[str, Any] = {
+        "Type": PSLiteral("FontDescriptor"),
+        "FontName": PSLiteral("AAAAAA+SFUIText-Regular"),
+        "Flags": 4,
+        "ItalicAngle": 0,
+    }
+
+    class MockDoc:
+        def getobj(self, objid: int) -> Any:
+            return orig_descriptor
+
+    spec = {
+        "Type": PSLiteral("Font"),
+        "Subtype": PSLiteral("Type3"),
+        "FontBBox": [60, 367, 1201, -1477],
+        "FontMatrix": [0.00048828125, 0, 0, -0.00048828125, 0, 0],
+        "FontDescriptor": PDFObjRef(doc=MockDoc(), objid=15),
+    }
+    with caplog.at_level("WARNING", logger="pdfminer.pdffont"):
+        font = PDFType3Font(PDFResourceManager(), spec)
+
+    assert "Could not get FontBBox" not in caplog.text
+    assert caplog.records == []
+    assert font.bbox == (60.0, 367.0, 1201.0, -1477.0)
+    assert font.fontname == "AAAAAA+SFUIText-Regular"
+    assert "FontBBox" not in orig_descriptor
+
+
+def test_type3_font_without_font_descriptor(caplog):
+    spec = {
+        "Type": PSLiteral("Font"),
+        "Subtype": PSLiteral("Type3"),
+        "FontBBox": [0, -200, 1000, 800],
+        "FontMatrix": [0.001, 0, 0, 0.001, 0, 0],
+    }
+    with caplog.at_level("WARNING", logger="pdfminer.pdffont"):
+        font = PDFType3Font(PDFResourceManager(), spec)
+
+    assert caplog.records == []
+    assert font.bbox == (0.0, -200.0, 1000.0, 800.0)
+
+
+def test_type3_font_descriptor_with_font_bbox(caplog):
+    orig_descriptor: dict[str, Any] = {
+        "Type": PSLiteral("FontDescriptor"),
+        "FontName": PSLiteral("CustomType3"),
+        "FontBBox": [10, 20, 300, 400],
+    }
+    spec = {
+        "Type": PSLiteral("Font"),
+        "Subtype": PSLiteral("Type3"),
+        "FontBBox": [0, -200, 1000, 800],
+        "FontMatrix": [0.001, 0, 0, 0.001, 0, 0],
+        "FontDescriptor": orig_descriptor,
+    }
+    with caplog.at_level("WARNING", logger="pdfminer.pdffont"):
+        font = PDFType3Font(PDFResourceManager(), spec)
+
+    assert caplog.records == []
+    assert font.bbox == (10.0, 20.0, 300.0, 400.0)
+    assert orig_descriptor["FontBBox"] == [10, 20, 300, 400]

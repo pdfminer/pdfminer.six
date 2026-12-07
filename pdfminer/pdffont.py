@@ -1088,6 +1088,8 @@ class PDFType3Font(PDFSimpleFont):
         }
         if "FontDescriptor" in spec:
             descriptor = dict_value(spec["FontDescriptor"])
+            if "FontBBox" not in descriptor and "FontBBox" in spec:
+                descriptor = {**descriptor, "FontBBox": spec["FontBBox"]}
         else:
             descriptor = {"Ascent": 0, "Descent": 0, "FontBBox": spec["FontBBox"]}
         PDFSimpleFont.__init__(self, descriptor, widths, spec)
