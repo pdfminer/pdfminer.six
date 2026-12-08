@@ -104,15 +104,38 @@ class PDFObjRef(PDFObject):
             return default
 
 
+def _follow_refs(x: PDFObjRef, default: object) -> Any:
+    """Resolve a chain of references and stop on a cycle."""
+    # Object numbers: with caching off, each resolve returns a new PDFObjRef.
+    seen: set[int] = set()
+    y: object = x
+    while isinstance(y, PDFObjRef):
+        if y.objid in seen:
+            if settings.STRICT:
+                # Imported here because pdfparser imports this module.
+                from pdfminer.pdfparser import PDFSyntaxError
+
+                raise PDFSyntaxError(f"Circular reference to object {y.objid}")
+            logger.warning("Circular reference to object %d", y.objid)
+            return default
+        seen.add(y.objid)
+        y = y.resolve(default=default)
+    return y
+
+
 def resolve1(x: object, default: object = None) -> Any:
     """Resolves an object.
 
     If this is an array or dictionary, it may still contains
     some indirect objects inside.
+
+    A chain of references that returns to an object already followed
+    (``5 0 obj 5 0 R endobj``) raises :class:`PDFSyntaxError` in strict mode,
+    and gives ``default`` otherwise.
     """
-    while isinstance(x, PDFObjRef):
-        x = x.resolve(default=default)
-    return x
+    if not isinstance(x, PDFObjRef):
+        return x
+    return _follow_refs(x, default)
 
 
 def resolve_all(x: object, default: object = None) -> Any:
@@ -120,9 +143,12 @@ def resolve_all(x: object, default: object = None) -> Any:
 
     Make sure there is no indirect reference within the nested object.
     This procedure might be slow.
+
+    A chain of references that returns to an object already followed is
+    handled as in :func:`resolve1`.
     """
-    while isinstance(x, PDFObjRef):
-        x = x.resolve(default=default)
+    if isinstance(x, PDFObjRef):
+        x = _follow_refs(x, default)
     if isinstance(x, list):
         x = [resolve_all(v, default=default) for v in x]
     elif isinstance(x, dict):
