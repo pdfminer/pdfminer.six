@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
-- Support for graphics state parameter dictionaries (`gs` operator): line width, line cap, line join, miter limit, dash pattern, rendering intent, flatness and the stroking and nonstroking alpha constants
+- Support for graphics state parameter dictionaries (`gs` operator): line width, line cap, line join, miter limit, dash pattern, rendering intent, flatness and the stroking and nonstroking alpha constants ([#1344](https://github.com/pdfminer/pdfminer.six/pull/1344))
 
 ### Fixed
 
