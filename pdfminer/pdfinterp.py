@@ -1,4 +1,5 @@
 import logging
+import math
 import re
 from collections.abc import Mapping, Sequence
 from io import BytesIO
@@ -153,6 +154,10 @@ class PDFGraphicState:
         self.ncolor: Color = 0
         self.ncs: PDFColorSpace = PREDEFINED_COLORSPACE["DeviceGray"]
 
+        # stroking and nonstroking alpha constants (CA and ca)
+        self.salpha: float = 1.0
+        self.nalpha: float = 1.0
+
     def copy(self) -> "PDFGraphicState":
         obj = PDFGraphicState()
         obj.linewidth = self.linewidth
@@ -166,6 +171,8 @@ class PDFGraphicState:
         obj.scs = self.scs
         obj.ncolor = self.ncolor
         obj.ncs = self.ncs
+        obj.salpha = self.salpha
+        obj.nalpha = self.nalpha
         return obj
 
     def __repr__(self) -> str:
@@ -179,7 +186,9 @@ class PDFGraphicState:
             f"intent={self.intent!r}, "
             f"flatness={self.flatness!r}, "
             f"stroking color={self.scolor!r}, "
-            f"non stroking color={self.ncolor!r}>"
+            f"non stroking color={self.ncolor!r}, "
+            f"stroking alpha={self.salpha!r}, "
+            f"non stroking alpha={self.nalpha!r}>"
         )
 
 
@@ -536,8 +545,64 @@ class PDFPageInterpreter:
         self.graphicstate.flatness = flatness
 
     def do_gs(self, name: PDFStackT) -> None:
-        """Set parameters from graphics state parameter dictionary"""
-        # TODO
+        """Set parameters from graphics state parameter dictionary
+
+        Reads the line width (LW), line cap (LC), line join (LJ), miter limit
+        (ML), dash pattern (D), rendering intent (RI), flatness (FL) and the
+        stroking (CA) and nonstroking (ca) alpha constants. Other entries
+        are ignored.
+
+        :param name: the name of a graphics state parameter dictionary in the
+            ExtGState subdictionary of the current resource dictionary
+        """
+        try:
+            extgstates = dict_value(dict_value(self.resources).get("ExtGState", {}))
+            extgstate = dict_value(extgstates[literal_name(name)])
+        except KeyError as err:
+            if settings.STRICT:
+                raise PDFInterpreterError(f"Undefined ExtGState: {name!r}") from err
+            return
+
+        for key, operator in (
+            ("LW", self.do_w),
+            ("LC", self.do_J),
+            ("LJ", self.do_j),
+            ("ML", self.do_M),
+            ("RI", self.do_ri),
+            ("FL", self.do_i),
+        ):
+            if key in extgstate:
+                operator(resolve1(extgstate[key]))
+
+        if "D" in extgstate:
+            dash = list_value(extgstate["D"])
+            dash_array = resolve1(dash[0]) if len(dash) == 2 else None
+            if isinstance(dash_array, list):
+                self.do_d([resolve1(x) for x in dash_array], resolve1(dash[1]))
+            else:
+                log.warning(
+                    "Cannot set line dash pattern because %r is not an array "
+                    "[dashArray dashPhase]",
+                    extgstate["D"],
+                )
+
+        if "CA" in extgstate:
+            alpha = self._alpha_value(extgstate["CA"])
+            if alpha is not None:
+                self.graphicstate.salpha = alpha
+        if "ca" in extgstate:
+            alpha = self._alpha_value(extgstate["ca"])
+            if alpha is not None:
+                self.graphicstate.nalpha = alpha
+
+    @staticmethod
+    def _alpha_value(value: object) -> float | None:
+        """Return the alpha constant clamped to 0 to 1, or None if not a number"""
+        alpha = safe_float(resolve1(value))
+        if alpha is None or math.isnan(alpha):
+            log.warning("Cannot set alpha constant because %r is not a number", value)
+            return None
+        return min(max(alpha, 0.0), 1.0)
 
     def do_m(self, x: PDFStackT, y: PDFStackT) -> None:
         """Begin new subpath"""
