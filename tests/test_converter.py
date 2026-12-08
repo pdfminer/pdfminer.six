@@ -1,10 +1,19 @@
 import io
 from tempfile import TemporaryFile
 
-from pdfminer.converter import PDFConverter, PDFLayoutAnalyzer
+import pytest
+
+from pdfminer import settings
+from pdfminer.converter import PDFConverter, PDFLayoutAnalyzer, PDFPageAggregator
 from pdfminer.high_level import extract_pages
-from pdfminer.layout import LTChar, LTContainer, LTCurve, LTLine, LTRect
-from pdfminer.pdfinterp import PDFGraphicState
+from pdfminer.layout import LTChar, LTContainer, LTCurve, LTFigure, LTLine, LTRect
+from pdfminer.pdfinterp import (
+    PDFGraphicState,
+    PDFInterpreterError,
+    PDFPageInterpreter,
+    PDFResourceManager,
+)
+from pdfminer.psparser import LIT
 from tests.helpers import absolute_sample_path
 
 
@@ -453,6 +462,79 @@ class TestColorSpace:
         assert "Pattern color space requires name object (PSLiteral)" in caplog.text
         assert "got int: 999" in caplog.text
         assert "ISO 32000 8.7.3.3" in caplog.text
+
+
+class TestGraphicsStateParameters:
+    @staticmethod
+    def _get_interpreter(resources):
+        rsrcmgr = PDFResourceManager()
+        interpreter = PDFPageInterpreter(rsrcmgr, PDFPageAggregator(rsrcmgr))
+        interpreter.init_resources(resources)
+        interpreter.init_state((1, 0, 0, 1, 0, 0))
+        return interpreter
+
+    def test_extgstate(self):
+        path = absolute_sample_path("contrib/issue-1343-extgstate.pdf")
+        page = next(iter(extract_pages(path)))
+
+        lines = sorted(
+            [item for item in page if isinstance(item, LTLine)],
+            key=lambda line: line.y0,
+        )
+        from_gs, from_operators, after_restore = lines
+        assert from_gs.linewidth == from_operators.linewidth == 8.0
+        assert from_gs.dashing_style == from_operators.dashing_style == ([3, 2], 1)
+        assert after_restore.linewidth == 0
+        assert after_restore.dashing_style is None
+
+        (figure,) = [item for item in page if isinstance(item, LTFigure)]
+        (form_line,) = [item for item in figure if isinstance(item, LTLine)]
+        assert form_line.linewidth == 6.0
+
+        chars = {char.get_text(): char.graphicstate for char in get_chars(page)}
+        alphas = {text: (gs.salpha, gs.nalpha) for text, gs in chars.items()}
+        assert alphas == {"a": (0.5, 0.25), "b": (1.0, 1.0), "c": (1.0, 0.0)}
+        gs = chars["a"]
+        assert (gs.linecap, gs.linejoin, gs.miterlimit, gs.flatness) == (1, 2, 4, 3)
+        assert gs.intent is LIT("Perceptual")
+
+    def test_alpha_clamped(self):
+        interpreter = self._get_interpreter(
+            {"ExtGState": {"GS0": {"CA": 1.5, "ca": -1}}}
+        )
+        interpreter.graphicstate.salpha = interpreter.graphicstate.nalpha = 0.5
+        interpreter.do_gs(LIT("GS0"))
+        graphicstate = interpreter.graphicstate
+        assert (graphicstate.salpha, graphicstate.nalpha) == (1.0, 0.0)
+
+    @pytest.mark.parametrize(
+        "entry",
+        [{"LW": b"wide"}, {"D": [[3, 2]]}, {"D": [3, 1]}, {"CA": b"x"}, {"ca": b"nan"}],
+    )
+    def test_invalid_value(self, entry, caplog):
+        interpreter = self._get_interpreter({"ExtGState": {"GS0": entry}})
+        before = repr(interpreter.graphicstate)
+        with caplog.at_level("WARNING"):
+            interpreter.do_gs(LIT("GS0"))
+        assert repr(interpreter.graphicstate) == before
+        assert "Cannot set" in caplog.text
+
+    @pytest.mark.parametrize(
+        "resources",
+        [None, 5, [1], {"ExtGState": 5}, {"ExtGState": {"GS0": 5}}],
+    )
+    def test_invalid_resources(self, resources):
+        interpreter = self._get_interpreter(resources)
+        before = repr(interpreter.graphicstate)
+        interpreter.do_gs(LIT("GS0"))
+        interpreter.do_gs(1)
+        assert repr(interpreter.graphicstate) == before
+
+    def test_undefined_name_in_strict_mode(self, monkeypatch):
+        monkeypatch.setattr(settings, "STRICT", True)
+        interpreter = self._get_interpreter({})
+        with pytest.raises(PDFInterpreterError, match="Undefined ExtGState"):
+            interpreter.do_gs(LIT("missing"))
 
 
 class TestBinaryDetector:
