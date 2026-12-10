@@ -1,5 +1,6 @@
 import filecmp
 import os
+import re
 from shutil import rmtree
 from tempfile import mkdtemp
 
@@ -133,6 +134,60 @@ class TestPdf2Txt:
 
     def test_hocr_simple1(self):
         run("simple1.pdf", "-t hocr")
+
+
+class TestHtmlOutputDir:
+    """Regression tests for
+    https://github.com/pdfminer/pdfminer.six/issues/1060
+    """
+
+    FIGURE_IMG = re.compile(
+        r'<div style="position:absolute; border: figure [^"]*'
+        r"left:(?P<div_left>[\d.]+)px; top:(?P<div_top>[\d.]+)px; "
+        r'width:(?P<div_width>[\d.]+)px; height:(?P<div_height>[\d.]+)px;">'
+        r'<img [^>]*style="position:absolute; '
+        r'left:(?P<img_left>[\d.]+)px; top:(?P<img_top>[\d.]+)px;"'
+    )
+
+    @staticmethod
+    def convert(sample_path: str) -> tuple[str, list[str]]:
+        workdir = mkdtemp()
+        html_path = os.path.join(workdir, "page.htm")
+        image_dir = os.path.join(workdir, "imgs")
+        pdf2txt.main(
+            [
+                "-t",
+                "html",
+                "-o",
+                html_path,
+                "-O",
+                image_dir,
+                absolute_sample_path(sample_path),
+            ]
+        )
+        with open(html_path, encoding="utf-8") as fp:
+            html = fp.read()
+        images = sorted(os.listdir(image_dir)) if os.path.isdir(image_dir) else []
+        return html, images
+
+    def test_image_src_includes_output_dir(self):
+        html, images = self.convert("contrib/issue-1057-tiff-predictor.pdf")
+        assert images, "the sample should produce at least one image file"
+        assert f'src="imgs/{images[0]}"' in html
+
+    def test_image_is_positioned_relative_to_its_figure(self):
+        html, images = self.convert("contrib/issue-1057-tiff-predictor.pdf")
+        assert images
+        matches = list(self.FIGURE_IMG.finditer(html))
+        assert matches, "the sample should produce an image inside a figure"
+        for match in matches:
+            # The figure div is already positioned absolutely, so the image
+            # inside it is positioned relative to the div. In this sample the
+            # image fills its figure exactly, so relative to the div it sits at
+            # the origin. Page coordinates here (left 0.0, top 242.0) mean the
+            # offset is applied twice.
+            assert float(match["img_left"]) == 0.0
+            assert float(match["img_top"]) == 0.0
 
 
 class TestDumpImages:
