@@ -175,6 +175,15 @@ class TestHtmlOutputDir:
         assert images, "the sample should produce at least one image file"
         assert f'src="imgs/{images[0]}"' in html
 
+    def test_page_number_is_positioned_with_a_number(self):
+        html, _ = self.convert("simple1.pdf")
+        assert "%d" not in html
+        assert re.search(
+            r'<div style="position:absolute; top:[\d.]+px;">'
+            r'<a name="1">Page 1</a></div>',
+            html,
+        )
+
     def test_image_is_positioned_relative_to_its_figure(self):
         html, images = self.convert("contrib/issue-1057-tiff-predictor.pdf")
         assert images

@@ -628,8 +628,8 @@ class HTMLConverter(PDFConverter[AnyIO]):
                 self.place_border("page", 1, item)
                 if self.showpageno:
                     self.write(
-                        '<div style="position:absolute; top:%dpx;">'
-                        f"{(self._yoffset - item.y1) * self.scale}",
+                        '<div style="position:absolute; '
+                        f'top:{(self._yoffset - item.y1) * self.scale}px;">'
                     )
                     self.write(
                         f'<a name="{item.pageid}">Page {item.pageid}</a></div>\n',
