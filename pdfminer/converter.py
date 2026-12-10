@@ -1,5 +1,6 @@
 import io
 import logging
+import os
 import re
 from collections.abc import Sequence
 from typing import (
@@ -446,6 +447,7 @@ class HTMLConverter(PDFConverter[AnyIO]):
         self._yoffset: float = self.pagemargin
         self._font: tuple[str, float] | None = None
         self._fontstack: list[tuple[str, float] | None] = []
+        self._divstack: list[tuple[float, float]] = []
         self.write_header()
 
     def write(self, text: str) -> None:
@@ -513,15 +515,34 @@ class HTMLConverter(PDFConverter[AnyIO]):
     ) -> None:
         if self.imagewriter is not None:
             name = self.imagewriter.export_image(item)
+            src = self._image_src(name, self.imagewriter.outdir)
+            # An image inside a figure is rendered into the div of that figure,
+            # which is already positioned absolutely. Its coordinates are
+            # relative to that div, so using the page coordinates again would
+            # apply the offset twice.
+            if self._divstack:
+                x0, y0 = self._divstack[-1]
+            else:
+                x0, y0 = 0.0, self._yoffset
             s = (
-                f'<img src="{enc(name)}" border="{borderwidth}" '
+                f'<img src="{enc(src)}" border="{borderwidth}" '
                 'style="position:absolute; '
-                f"left:{x * self.scale}px; "
-                f'top:{(self._yoffset - y) * self.scale}px;" '
+                f"left:{(x - x0) * self.scale}px; "
+                f'top:{(y0 - y) * self.scale}px;" '
                 f'width="{w * self.scale}" '
                 f'height="{h * self.scale}" />\n'
             )
             self.write(s)
+
+    def _image_src(self, name: str, outdir: str) -> str:
+        """Path of an exported image, as seen from the html output file."""
+        path = os.path.join(outdir, name)
+        outfp_name = getattr(self.outfp, "name", None)
+        if isinstance(outfp_name, str):
+            path = os.path.relpath(
+                os.path.abspath(path), os.path.dirname(os.path.abspath(outfp_name))
+            )
+        return path.replace(os.sep, "/")
 
     def place_text(
         self,
@@ -565,12 +586,14 @@ class HTMLConverter(PDFConverter[AnyIO]):
             f"width:{w * self.scale}px; "
             f'height:{h * self.scale}px;">'
         )
+        self._divstack.append((x, y))
         self.write(s)
 
     def end_div(self, color: str) -> None:
         if self._font is not None:
             self.write("</span>")
         self._font = self._fontstack.pop()
+        self._divstack.pop()
         self.write("</div>")
 
     def put_text(self, text: str, fontname: str, fontsize: float) -> None:
@@ -605,8 +628,8 @@ class HTMLConverter(PDFConverter[AnyIO]):
                 self.place_border("page", 1, item)
                 if self.showpageno:
                     self.write(
-                        '<div style="position:absolute; top:%dpx;">'
-                        f"{(self._yoffset - item.y1) * self.scale}",
+                        '<div style="position:absolute; '
+                        f'top:{(self._yoffset - item.y1) * self.scale}px;">'
                     )
                     self.write(
                         f'<a name="{item.pageid}">Page {item.pageid}</a></div>\n',
