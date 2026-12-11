@@ -371,6 +371,13 @@ class PDFPageInterpreter:
     Reference: PDF Reference, Appendix A, Operator Summary
     """
 
+    # Upper bound on the number of Form XObjects processed for one page.
+    # Form XObjects nest, so the number of streams a page expands to is not
+    # bounded by the number of streams the file holds, and the circular
+    # reference check in execute() does not catch it when every stream on the
+    # path is distinct.
+    MAX_FORM_XOBJECTS = 10000
+
     def __init__(self, rsrcmgr: PDFResourceManager, device: PDFDevice) -> None:
         self.rsrcmgr = rsrcmgr
         self.device = device
@@ -378,6 +385,11 @@ class PDFPageInterpreter:
         self.stream_ids: set[int] = set()
         # Track stream IDs from parent interpreters in the call stack
         self.parent_stream_ids: set[int] = set()
+        # Interpreter that owns the Form XObject budget of the current page.
+        # Sub-interpreters share the budget of the interpreter that started it.
+        self.budget_owner: PDFPageInterpreter = self
+        # Form XObjects processed under that budget.
+        self.form_xobjects = 0
 
     def dup(self) -> "PDFPageInterpreter":
         return self.__class__(self.rsrcmgr, self.device)
@@ -393,6 +405,7 @@ class PDFPageInterpreter:
         interp = self.dup()
         interp.parent_stream_ids.update(self.parent_stream_ids)
         interp.parent_stream_ids.update(self.stream_ids)
+        interp.budget_owner = self.budget_owner
         return interp
 
     def init_resources(self, resources: dict[object, object]) -> None:
@@ -1327,6 +1340,15 @@ class PDFPageInterpreter:
         log.debug("Processing xobj: %r", xobj)
         subtype = xobj.get("Subtype")
         if subtype is LITERAL_FORM and "BBox" in xobj:
+            budget_owner = self.budget_owner
+            budget_owner.form_xobjects += 1
+            if budget_owner.form_xobjects == self.MAX_FORM_XOBJECTS + 1:
+                log.warning(
+                    "Refusing to process more than %d Form XObjects on one page",
+                    self.MAX_FORM_XOBJECTS,
+                )
+            if budget_owner.form_xobjects > self.MAX_FORM_XOBJECTS:
+                return
             interpreter = self.subinterp()
             bbox = cast(Rect, list_value(xobj["BBox"]))
             matrix = cast(Matrix, list_value(xobj.get("Matrix", MATRIX_IDENTITY)))
@@ -1381,6 +1403,9 @@ class PDFPageInterpreter:
             streams,
             ctm,
         )
+        if self.budget_owner is self:
+            # Top level call: start a new Form XObject budget.
+            self.form_xobjects = 0
         self.init_resources(resources)
         self.init_state(ctm)
         self.execute(list_value(streams))
