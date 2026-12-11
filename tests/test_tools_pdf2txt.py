@@ -1,7 +1,11 @@
 import filecmp
 import os
+import re
+from pathlib import Path
 from shutil import rmtree
 from tempfile import mkdtemp
+
+import pytest
 
 from tests.helpers import absolute_sample_path
 from tests.tempfilepath import TemporaryFilePath
@@ -133,6 +137,32 @@ class TestPdf2Txt:
 
     def test_hocr_simple1(self):
         run("simple1.pdf", "-t hocr")
+
+    @pytest.mark.parametrize("boxes_flow", ["0.5", "disabled"])
+    def test_hocr_ids_are_unique(self, tmp_path: Path, boxes_flow: str) -> None:
+        """Check that hOCR pages and text blocks have document-wide unique IDs."""
+        output = tmp_path / "output.hocr"
+        pdf2txt.main(
+            [
+                "-o",
+                str(output),
+                "-t",
+                "hocr",
+                "-m",
+                "2",
+                "--boxes-flow",
+                boxes_flow,
+                absolute_sample_path("nonfree/f1040nr.pdf"),
+            ],
+        )
+
+        hocr = output.read_text(encoding="utf-8")
+        page_ids = re.findall(r"class='ocr_page' id='([^']+)'", hocr)
+        block_ids = re.findall(r"class='ocr_block' id='([^']+)'", hocr)
+        assert len(page_ids) == 2
+        assert len(block_ids) > 2
+        ids = page_ids + block_ids
+        assert len(ids) == len(set(ids))
 
 
 class TestDumpImages:

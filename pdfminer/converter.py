@@ -951,7 +951,10 @@ class HOCRConverter(PDFConverter[AnyIO]):
         self.within_chars = False
 
     def receive_layout(self, ltpage: LTPage) -> None:
+        block_number = 0
+
         def render(item: LTItem) -> None:
+            nonlocal block_number
             if self.within_chars and isinstance(item, LTAnno):
                 self.write_word()
             if isinstance(item, LTPage):
@@ -959,7 +962,7 @@ class HOCRConverter(PDFConverter[AnyIO]):
                 self.write(
                     f"<div "
                     f"class='ocr_page' "
-                    f"id='{item.pageid}' "
+                    f"id='page_{item.pageid}' "
                     f"title='{self.bbox_repr(item.bbox)}'>\n",
                 )
                 for child in item:
@@ -973,10 +976,11 @@ class HOCRConverter(PDFConverter[AnyIO]):
                     render(child_line)
                 self.write("</span>\n")
             elif isinstance(item, LTTextBox):
+                block_number += 1
                 self.write(
                     f"<div "
                     f"class='ocr_block' "
-                    f"id='{item.index}' "
+                    f"id='block_{ltpage.pageid}_{block_number}' "
                     f"title='{self.bbox_repr(item.bbox)}'>\n"
                 )
                 for child in item:
