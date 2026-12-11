@@ -159,6 +159,26 @@ func/a/b{(c)do*}def
         _pos, token = parser.nexttoken()
         assert token == KWD(b"Do")
 
+    def test_seek_and_nextline_after_lookahead(self):
+        parser = PSBaseParser(BytesIO(b"1 2 3 ignored\n/name (text) 4 "))
+        assert parser.nexttoken() == (0, 1)
+        assert parser.nexttoken() == (2, 2)
+        assert parser.nextline() == (3, b" 3 ignored\n")
+        assert parser.nexttoken() == (14, LIT("name"))
+        parser.seek(4)
+        assert parser.nexttoken() == (4, 3)
+
+    def test_custom_keyword_rule(self):
+        class Parser(PSBaseParser):
+            def _parse_keyword(self, data, offset):
+                self._parse1 = self._parse_main
+                self._add_token(b"custom")
+                return data.index(b" ", offset)
+
+        parser = Parser(BytesIO(b"1 test ignored "))
+        assert parser.nexttoken() == (0, 1)
+        assert parser.nexttoken() == (2, b"custom")
+
 
 BIGDATA = b"""/CIDInit /ProcSet findresource begin\r
 12 dict begin\r
