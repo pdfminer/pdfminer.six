@@ -8,7 +8,7 @@ from typing import (
     cast,
 )
 
-from pdfminer.pdfcolor import PDFColorSpace
+from pdfminer.pdfcolor import PDFColorSpace, get_colorspace
 from pdfminer.pdfexceptions import PDFTypeError, PDFValueError
 from pdfminer.pdffont import PDFFont
 from pdfminer.pdfinterp import Color, PDFGraphicState
@@ -318,9 +318,9 @@ class LTImage(LTComponent):
         self.srcsize = (stream.get_any(("W", "Width")), stream.get_any(("H", "Height")))
         self.imagemask = stream.get_any(("IM", "ImageMask"))
         self.bits = stream.get_any(("BPC", "BitsPerComponent"), 1)
-        self.colorspace = stream.get_any(("CS", "ColorSpace"))
-        if not isinstance(self.colorspace, list):
-            self.colorspace = [self.colorspace]
+        self.colorspace: PDFColorSpace | None = get_colorspace(
+            stream.get_any(("CS", "ColorSpace"))
+        )
 
     def __repr__(self) -> str:
         return (

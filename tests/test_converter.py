@@ -367,6 +367,7 @@ class TestColorSpace:
         """
         from pdfminer.converter import PDFPageAggregator
         from pdfminer.layout import LAParams
+        from pdfminer.pdfcolor import PDFColorSpace
         from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
         from pdfminer.psparser import PSLiteral
 
@@ -382,21 +383,19 @@ class TestColorSpace:
         interpreter.init_state((1, 0, 0, 1, 0, 0))  # Identity matrix
 
         # Test 1: Colored pattern (stroking)
-        interpreter.graphicstate.scs.name = "Pattern"
-        interpreter.graphicstate.scs.ncomponents = 1
+        interpreter.graphicstate.scs = PDFColorSpace("Pattern", 1)
         interpreter.push(PSLiteral("P1444"))
         interpreter.do_SCN()
         assert interpreter.graphicstate.scolor == "P1444"
 
         # Test 2: Colored pattern (non-stroking)
-        interpreter.graphicstate.ncs.name = "Pattern"
-        interpreter.graphicstate.ncs.ncomponents = 1
+        interpreter.graphicstate.ncs = PDFColorSpace("Pattern", 1)
         interpreter.push(PSLiteral("P1445"))
         interpreter.do_scn()
         assert interpreter.graphicstate.ncolor == "P1445"
 
         # Test 3: Uncolored pattern with gray
-        interpreter.graphicstate.scs.ncomponents = 2
+        interpreter.graphicstate.scs = PDFColorSpace("Pattern", 2)
         interpreter.push(0.5)  # gray value
         interpreter.push(PSLiteral("P2000"))
         interpreter.do_SCN()
@@ -407,7 +406,7 @@ class TestColorSpace:
         assert pattern_name == "P2000"
 
         # Test 4: Uncolored pattern with RGB
-        interpreter.graphicstate.ncs.ncomponents = 4
+        interpreter.graphicstate.ncs = PDFColorSpace("Pattern", 4)
         interpreter.push(0.77)  # R
         interpreter.push(0.2)  # G
         interpreter.push(0.0)  # B
@@ -420,7 +419,7 @@ class TestColorSpace:
         assert pattern_name == "P3000"
 
         # Test 5: Uncolored pattern with CMYK
-        interpreter.graphicstate.scs.ncomponents = 5
+        interpreter.graphicstate.scs = PDFColorSpace("Pattern", 5)
         interpreter.push(0.1)  # C
         interpreter.push(0.2)  # M
         interpreter.push(0.3)  # Y
@@ -434,7 +433,7 @@ class TestColorSpace:
         assert pattern_name == "P4000"
 
         # Test 6: Invalid pattern (non-PSLiteral) - should trigger warning
-        interpreter.graphicstate.ncs.ncomponents = 1
+        interpreter.graphicstate.ncs = PDFColorSpace("Pattern", 1)
         interpreter.push(0.5)  # Invalid: should be PSLiteral, not float
         caplog.clear()
         with caplog.at_level("WARNING"):
@@ -444,7 +443,7 @@ class TestColorSpace:
         assert "ISO 32000 8.7.3.2" in caplog.text
 
         # Test 7: Invalid uncolored pattern (non-PSLiteral for pattern name)
-        interpreter.graphicstate.scs.ncomponents = 2
+        interpreter.graphicstate.scs = PDFColorSpace("Pattern", 2)
         interpreter.push(0.5)  # gray
         interpreter.push(999)  # Invalid: should be PSLiteral, not int
         caplog.clear()

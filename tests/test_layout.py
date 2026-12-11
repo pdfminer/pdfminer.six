@@ -3,12 +3,17 @@ import unittest
 from pdfminer.high_level import extract_pages
 from pdfminer.layout import (
     LAParams,
+    LTFigure,
+    LTImage,
     LTLayoutContainer,
     LTTextBoxHorizontal,
     LTTextBoxVertical,
     LTTextLineHorizontal,
     LTTextLineVertical,
 )
+from pdfminer.pdfcolor import PREDEFINED_COLORSPACE, PDFColorSpace
+from pdfminer.pdftypes import PDFObjRef, PDFStream
+from pdfminer.psparser import LIT
 from pdfminer.utils import Plane
 from tests.helpers import absolute_sample_path
 
@@ -145,3 +150,87 @@ def test_pdf_with_empty_characters_vertical():
         textbox for textbox in next(pages) if isinstance(textbox, LTTextBoxVertical)
     ]
     assert len(textboxes) == 3
+
+
+class _StubDoc:
+    def __init__(self, objects: dict[int, object]) -> None:
+        self._objects = objects
+
+    def getobj(self, objid: int) -> object:
+        return self._objects[objid]
+
+
+class TestLTImageColorspace(unittest.TestCase):
+    def _make_image(self, attrs: dict[str, object]) -> LTImage:
+        base_attrs: dict[str, object] = {"Width": 10, "Height": 10}
+        base_attrs.update(attrs)
+        stream = PDFStream(base_attrs, b"")
+        return LTImage("Im0", stream, (0, 0, 10, 10))
+
+    def test_predefined_colorspaces(self) -> None:
+        for name in ("DeviceGray", "DeviceRGB", "DeviceCMYK", "CalRGB", "Lab"):
+            image = self._make_image({"ColorSpace": LIT(name)})
+            assert isinstance(image.colorspace, PDFColorSpace)
+            assert image.colorspace is PREDEFINED_COLORSPACE[name]
+
+    def test_inline_image_colorspace_abbreviations(self) -> None:
+        cases = [
+            (LIT("G"), "DeviceGray", 1),
+            (LIT("RGB"), "DeviceRGB", 3),
+            (LIT("CMYK"), "DeviceCMYK", 4),
+            ([LIT("I"), LIT("RGB"), 255, b""], "Indexed", 1),
+        ]
+        for spec, expected_name, expected_n in cases:
+            image = self._make_image({"CS": spec})
+            assert isinstance(image.colorspace, PDFColorSpace)
+            assert image.colorspace.name == expected_name
+            assert image.colorspace.ncomponents == expected_n
+
+    def test_iccbased_colorspace(self) -> None:
+        icc_stream = PDFStream({"N": 3}, b"")
+        image = self._make_image({"ColorSpace": [LIT("ICCBased"), icc_stream]})
+        assert isinstance(image.colorspace, PDFColorSpace)
+        assert image.colorspace.name == "ICCBased"
+        assert image.colorspace.ncomponents == 3
+
+    def test_devicen_colorspace(self) -> None:
+        spec = [LIT("DeviceN"), [LIT("Cyan"), LIT("Magenta")], LIT("DeviceCMYK"), None]
+        image = self._make_image({"ColorSpace": spec})
+        assert isinstance(image.colorspace, PDFColorSpace)
+        assert image.colorspace.name == "DeviceN"
+        assert image.colorspace.ncomponents == 2
+
+    def test_indirect_colorspace_ref(self) -> None:
+        doc = _StubDoc({1: [LIT("ICCBased"), PDFStream({"N": 4}, b"")]})
+        ref = PDFObjRef(doc, 1)  # type: ignore[arg-type]
+        image = self._make_image({"ColorSpace": ref})
+        assert isinstance(image.colorspace, PDFColorSpace)
+        assert image.colorspace.name == "ICCBased"
+        assert image.colorspace.ncomponents == 4
+
+    def test_missing_or_unknown_colorspace_is_none(self) -> None:
+        mask_image = self._make_image({"ImageMask": True})
+        assert mask_image.colorspace is None
+
+        unknown_image = self._make_image({"ColorSpace": LIT("UnknownCS")})
+        assert unknown_image.colorspace is None
+
+        empty_list_image = self._make_image({"ColorSpace": []})
+        assert empty_list_image.colorspace is None
+
+    def test_extracted_images_have_pdfcolorspace(self) -> None:
+        path = absolute_sample_path("contrib/issue-1008-inline-ascii85.pdf")
+        images: list[LTImage] = []
+        for page in extract_pages(path):
+            for elem in page:
+                if isinstance(elem, LTFigure):
+                    for child in elem:
+                        if isinstance(child, LTImage):
+                            images.append(child)
+        assert len(images) == 23
+        assert all(
+            isinstance(img.colorspace, PDFColorSpace)
+            and img.colorspace.name == "DeviceRGB"
+            and img.colorspace.ncomponents == 3
+            for img in images
+        )
