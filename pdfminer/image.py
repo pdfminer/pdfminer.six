@@ -6,13 +6,6 @@ from typing import BinaryIO, Literal
 
 from pdfminer.jbig2 import JBIG2StreamReader, JBIG2StreamWriter
 from pdfminer.layout import LTImage
-from pdfminer.pdfcolor import (
-    LITERAL_DEVICE_CMYK,
-    LITERAL_DEVICE_GRAY,
-    LITERAL_DEVICE_RGB,
-    LITERAL_INLINE_DEVICE_GRAY,
-    LITERAL_INLINE_DEVICE_RGB,
-)
 from pdfminer.pdfexceptions import PDFValueError
 from pdfminer.pdftypes import (
     LITERALS_DCT_DECODE,
@@ -124,15 +117,17 @@ class ImageWriter:
         elif image.bits == 1:
             name = self._save_bmp(image, width, height, (width + 7) // 8, image.bits)
 
-        elif image.bits == 8 and (
-            LITERAL_DEVICE_RGB in image.colorspace
-            or LITERAL_INLINE_DEVICE_RGB in image.colorspace
+        elif (
+            image.bits == 8
+            and image.colorspace is not None
+            and image.colorspace.name == "DeviceRGB"
         ):
             name = self._save_bmp(image, width, height, width * 3, image.bits * 3)
 
-        elif image.bits == 8 and (
-            LITERAL_DEVICE_GRAY in image.colorspace
-            or LITERAL_INLINE_DEVICE_GRAY in image.colorspace
+        elif (
+            image.bits == 8
+            and image.colorspace is not None
+            and image.colorspace.name in ("DeviceGray", "Indexed")
         ):
             name = self._save_bmp(image, width, height, width, image.bits)
 
@@ -150,7 +145,7 @@ class ImageWriter:
 
         name, path = self._create_unique_image_name(image, ".jpg")
         with open(path, "wb") as fp:
-            if LITERAL_DEVICE_CMYK in image.colorspace:
+            if image.colorspace is not None and image.colorspace.name == "DeviceCMYK":
                 try:
                     from PIL import Image, ImageChops  # type: ignore[import]
                 except ImportError as err:

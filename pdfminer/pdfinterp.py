@@ -7,7 +7,7 @@ from typing import Union, cast
 from pdfminer import settings
 from pdfminer.casting import safe_cmyk, safe_float, safe_int, safe_matrix, safe_rgb
 from pdfminer.cmapdb import CMap, CMapBase, CMapDB
-from pdfminer.pdfcolor import PREDEFINED_COLORSPACE, PDFColorSpace
+from pdfminer.pdfcolor import PREDEFINED_COLORSPACE, PDFColorSpace, get_colorspace
 from pdfminer.pdfdevice import PDFDevice, PDFTextSeq
 from pdfminer.pdfexceptions import PDFException, PDFValueError
 from pdfminer.pdffont import (
@@ -24,7 +24,6 @@ from pdfminer.pdftypes import (
     PDFObjRef,
     PDFStream,
     dict_value,
-    int_value,
     list_value,
     resolve1,
     stream_value,
@@ -404,18 +403,6 @@ class PDFPageInterpreter:
         if not resources:
             return
 
-        def get_colorspace(spec: object) -> PDFColorSpace | None:
-            if isinstance(spec, list):
-                name = literal_name(spec[0])
-            else:
-                name = literal_name(spec)
-            if name == "ICCBased" and isinstance(spec, list) and len(spec) >= 2:
-                return PDFColorSpace(name, int_value(stream_value(spec[1])["N"]))
-            elif name == "DeviceN" and isinstance(spec, list) and len(spec) >= 2:
-                return PDFColorSpace(name, len(list_value(spec[1])))
-            else:
-                return PREDEFINED_COLORSPACE.get(name)
-
         for k, v in dict_value(resources).items():
             log.debug("Resource: %r: %r", k, v)
             if k == "Font":
@@ -427,7 +414,7 @@ class PDFPageInterpreter:
                     self.fontmap[fontid] = self.rsrcmgr.get_font(objid, spec)
             elif k == "ColorSpace":
                 for csid, spec in dict_value(v).items():
-                    colorspace = get_colorspace(resolve1(spec))
+                    colorspace = get_colorspace(spec)
                     if colorspace is not None:
                         self.csmap[csid] = colorspace
             elif k == "ProcSet":
