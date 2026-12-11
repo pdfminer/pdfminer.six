@@ -3,7 +3,7 @@ import contextlib
 import io
 import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import (
     Any,
     BinaryIO,
@@ -14,6 +14,14 @@ from typing import (
 
 from pdfminer import psexceptions, settings
 from pdfminer.utils import choplist
+
+_scan_tokens: Callable[[bytes, int], list[tuple[int, int, int, bytes]]] | None
+try:
+    from pdfminer._pslexer import scan
+except ImportError:
+    _scan_tokens = None
+else:
+    _scan_tokens = scan
 
 log = logging.getLogger(__name__)
 
@@ -162,6 +170,23 @@ class PSBaseParser:
     """Most basic PostScript parser that performs only tokenization."""
 
     BUFSIZ = 4096
+    _standard_token_rules = True
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        # Let subclasses with custom token rules run their own state machine.
+        cls._standard_token_rules = all(
+            getattr(cls, name) is getattr(PSBaseParser, name)
+            for name in (
+                "_parse_main",
+                "_parse_literal",
+                "_parse_keyword",
+                "_parse_string",
+                "_parse_number",
+                "_parse_float",
+                "_add_token",
+            )
+        )
 
     def __init__(self, fp: BinaryIO) -> None:
         self.fp = fp
@@ -186,6 +211,9 @@ class PSBaseParser:
         self._parse1 = self._parse_main
         self._curtoken = b""
         self._curtokenpos = 0
+        self._batch_buf = b""
+        self._batch_end = -1
+        self._batch: list[tuple[int, int, int, bytes]] = []
         self._tokens: list[tuple[int, PSBaseParserToken]] = []
         self.eof = False
 
@@ -483,6 +511,52 @@ class PSBaseParser:
         if self.eof:
             # It's not really unexpected, come on now...
             raise PSEOF("Unexpected EOF")
+        # Look ahead only within the current buffer. The raw tokens are consumed
+        # individually so seek(), nextline() and inline streams retain their positions.
+        if (
+            _scan_tokens is not None
+            and self._standard_token_rules
+            and not self._tokens
+            and self._parse1 == self._parse_main
+            and self.charpos < len(self.buf)
+        ):
+            if (
+                not self._batch
+                or self.buf is not self._batch_buf
+                or self.charpos != self._batch_end
+            ):
+                self._batch = _scan_tokens(self.buf, self.charpos)
+                self._batch_buf = self.buf
+            if self._batch:
+                start, end, kind, raw = self._batch.pop()
+                self.charpos = self._batch_end = end
+                self._curtokenpos = self.bufpos + start
+                self._curtoken = raw
+                value: PSBaseParserToken
+                if kind == 0:
+                    value = int(raw)
+                elif kind == 1:
+                    value = float(raw)
+                elif kind == 2:
+                    self.paren = 0
+                    value = raw
+                elif kind == 3:
+                    if raw == b"true":
+                        value = True
+                    elif raw == b"false":
+                        value = False
+                    else:
+                        value = KWD(raw)
+                else:
+                    name: str | bytes
+                    try:
+                        name = raw.decode()
+                    except UnicodeDecodeError:
+                        name = raw
+                    value = LIT(name)
+                token = (self._curtokenpos, value)
+                log.debug("nexttoken: %r", token)
+                return token
         while not self._tokens:
             try:
                 changed_stream = self.fillbuf()
