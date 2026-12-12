@@ -179,11 +179,13 @@ class PDFPage:
                 )
                 log.warning(warning_msg)
         # Process each page contained in the document.
+        selected_pages = 0
         for pageno, page in enumerate(cls.create_pages(doc)):
             if pagenos and (pageno not in pagenos):
                 continue
             yield page
-            if maxpages and maxpages <= pageno + 1:
+            selected_pages += 1
+            if maxpages and selected_pages >= maxpages:
                 break
 
     def _parse_mediabox(self, value: Any) -> Rect:

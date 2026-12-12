@@ -54,7 +54,7 @@ def extract_text_to_fp(
     :param codec: Text decoding codec
     :param laparams: An LAParams object from pdfminer.layout. Default is None
         but may not layout correctly.
-    :param maxpages: How many pages to stop parsing after
+    :param maxpages: Maximum number of selected pages to parse. Zero means no limit.
     :param page_numbers: zero-indexed page numbers to operate on.
     :param password: For encrypted PDFs, the password to decrypt.
     :param scale: Scale factor
@@ -159,7 +159,7 @@ def extract_text(
         to be worked on.
     :param password: For encrypted PDFs, the password to decrypt.
     :param page_numbers: List of zero-indexed page numbers to extract.
-    :param maxpages: The maximum number of pages to parse
+    :param maxpages: Maximum number of selected pages to parse. Zero means no limit.
     :param caching: If resources should be cached
     :param codec: Text decoding codec
     :param laparams: An LAParams object from pdfminer.layout. If None, uses
@@ -201,7 +201,7 @@ def extract_pages(
         to be worked on.
     :param password: For encrypted PDFs, the password to decrypt.
     :param page_numbers: List of zero-indexed page numbers to extract.
-    :param maxpages: The maximum number of pages to parse
+    :param maxpages: Maximum number of selected pages to parse. Zero means no limit.
     :param caching: If resources should be cached
     :param laparams: An LAParams object from pdfminer.layout. If None, uses
         some default settings that often work well.
