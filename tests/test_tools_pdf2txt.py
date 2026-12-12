@@ -3,6 +3,9 @@ import os
 from shutil import rmtree
 from tempfile import mkdtemp
 
+import pytest
+
+from pdfminer.pdfexceptions import PDFValueError
 from tests.helpers import absolute_sample_path
 from tests.tempfilepath import TemporaryFilePath
 from tools import pdf2txt
@@ -20,6 +23,30 @@ def run(sample_path, options=None):
 
 
 class TestPdf2Txt:
+    @pytest.mark.parametrize("alias", [False, True])
+    def test_output_cannot_overwrite_an_input(self, tmp_path, alias):
+        source = tmp_path / "source.pdf"
+        with open(absolute_sample_path("simple1.pdf"), "rb") as fp:
+            original = fp.read()
+        source.write_bytes(original)
+        output = source
+        if alias:
+            output = tmp_path / "output.txt"
+            output.hardlink_to(source)
+
+        with pytest.raises(PDFValueError, match="Output file"):
+            pdf2txt.main(
+                ["-o", str(output), absolute_sample_path("simple2.pdf"), str(source)]
+            )
+        assert source.read_bytes() == original
+
+    def test_existing_output_with_input_iterator(self, tmp_path):
+        output = tmp_path / "output.txt"
+        output.write_bytes(b"previous output")
+        files = iter([absolute_sample_path("simple1.pdf")])
+        pdf2txt.extract_text(files, outfile=str(output))
+        assert output.read_bytes() not in (b"", b"previous output")
+
     def test_jo(self):
         run("jo.pdf")
 
