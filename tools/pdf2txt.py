@@ -7,6 +7,7 @@ import argparse
 import logging
 import sys
 from collections.abc import Container, Iterable
+from io import BytesIO, TextIOWrapper
 from typing import Any
 
 import pdfminer.high_level
@@ -62,8 +63,16 @@ def extract_text(
             with open(fname, "rb") as fp:
                 pdfminer.high_level.extract_text_to_fp(fp, **locals())
     else:
-        # Use context manager for file output, ensuring proper cleanup
-        with open(outfile, "wb") as outfp:
+        text_output = output_type == "text"
+        if text_output:
+            # Validate the codec before opening the destination for writing.
+            with TextIOWrapper(BytesIO(), encoding=codec):
+                pass
+        with (
+            open(outfile, "w", encoding=codec, newline="")
+            if text_output
+            else open(outfile, "wb")
+        ) as outfp:
             for fname in files:
                 with open(fname, "rb") as fp:
                     pdfminer.high_level.extract_text_to_fp(fp, **locals())

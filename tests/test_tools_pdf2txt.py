@@ -3,6 +3,9 @@ import os
 from shutil import rmtree
 from tempfile import mkdtemp
 
+import pytest
+
+from pdfminer.high_level import extract_text
 from tests.helpers import absolute_sample_path
 from tests.tempfilepath import TemporaryFilePath
 from tools import pdf2txt
@@ -31,6 +34,30 @@ class TestPdf2Txt:
 
     def test_simple3(self):
         run("simple3.pdf")
+
+    @pytest.mark.parametrize("codec", [None, "cp1252", "utf-16"])
+    def test_text_output_codec(self, tmp_path, codec):
+        inputs = [absolute_sample_path(name) for name in ("simple5.pdf", "simple1.pdf")]
+        output = tmp_path / "output.txt"
+        args = ["--outfile", str(output)]
+        if codec:
+            args.extend(["--codec", codec])
+
+        assert pdf2txt.main([*args, *inputs]) == 0
+
+        expected = "".join(extract_text(path) for path in inputs)
+        assert output.read_bytes() == expected.encode(codec or "utf-8")
+
+    @pytest.mark.parametrize("codec", ["not-an-encoding", "base64_codec"])
+    def test_invalid_text_output_codec_preserves_file(self, tmp_path, codec):
+        output = tmp_path / "output.txt"
+        output.write_bytes(b"existing text")
+        args = ["-o", str(output), "-c", codec, absolute_sample_path("simple1.pdf")]
+
+        with pytest.raises(LookupError, match=codec):
+            pdf2txt.main(args)
+
+        assert output.read_bytes() == b"existing text"
 
     def test_sample_one_byte_identity_encode(self):
         run("sampleOneByteIdentityEncode.pdf")
