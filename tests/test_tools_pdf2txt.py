@@ -3,9 +3,45 @@ import os
 from shutil import rmtree
 from tempfile import mkdtemp
 
+import pytest
+
 from tests.helpers import absolute_sample_path
 from tests.tempfilepath import TemporaryFilePath
 from tools import pdf2txt
+
+
+@pytest.mark.parametrize(
+    "page_args",
+    [
+        ["-p", "1,abc"],
+        ["--pagenos", "1,"],
+        ["-p", "0"],
+        ["-p", ""],
+        ["--page-numbers", "0"],
+        ["--page-numbers", "-1"],
+    ],
+)
+def test_invalid_page_numbers(page_args, tmp_path, capsys):
+    output = tmp_path / "result.txt"
+    output.write_bytes(b"previous result")
+    source = absolute_sample_path("simple1.pdf")
+    with pytest.raises(SystemExit) as exc:
+        pdf2txt.main(["-o", str(output), source, *page_args])
+    assert exc.value.code == 2
+    assert "positive integer" in capsys.readouterr().err
+    assert output.read_bytes() == b"previous result"
+
+
+@pytest.mark.parametrize(
+    "page_args",
+    [
+        ["-p", "1, 3,1"],
+        ["--page-numbers", "1", "3"],
+        ["--page-numbers", "2", "-p", "1,3"],
+    ],
+)
+def test_valid_page_numbers(page_args):
+    assert pdf2txt.parse_args(["example.pdf", *page_args]).page_numbers == {0, 2}
 
 
 def run(sample_path, options=None):

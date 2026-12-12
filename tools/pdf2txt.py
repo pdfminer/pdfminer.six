@@ -28,6 +28,17 @@ def float_or_disabled(x: str) -> float | None:
         raise argparse.ArgumentTypeError(f"invalid float value: {x}") from err
 
 
+def _positive_page_number(value: str) -> int:
+    message = f"page number must be a positive integer: {value!r}"
+    try:
+        number = int(value)
+    except ValueError as err:
+        raise argparse.ArgumentTypeError(message) from err
+    if number < 1:
+        raise argparse.ArgumentTypeError(message)
+    return number
+
+
 def extract_text(
     files: Iterable[str] = [],
     outfile: str = "-",
@@ -106,16 +117,16 @@ def create_parser() -> argparse.ArgumentParser:
     )
     parse_params.add_argument(
         "--page-numbers",
-        type=int,
+        type=_positive_page_number,
         default=None,
         nargs="+",
-        help="A space-seperated list of page numbers to parse.",
+        help="A space-separated list of page numbers to parse, starting at 1.",
     )
     parse_params.add_argument(
         "--pagenos",
         "-p",
         type=str,
-        help="A comma-separated list of page numbers to parse. "
+        help="A comma-separated list of page numbers to parse, starting at 1. "
         "Included for legacy applications, use --page-numbers "
         "for more idiomatic argument entry.",
     )
@@ -284,7 +295,8 @@ def create_parser() -> argparse.ArgumentParser:
 
 
 def parse_args(args: list[str] | None) -> argparse.Namespace:
-    parsed_args = create_parser().parse_args(args=args)
+    parser = create_parser()
+    parsed_args = parser.parse_args(args=args)
 
     # Propagate parsed layout parameters to LAParams object
     if parsed_args.no_laparams:
@@ -303,8 +315,13 @@ def parse_args(args: list[str] | None) -> argparse.Namespace:
     if parsed_args.page_numbers:
         parsed_args.page_numbers = {x - 1 for x in parsed_args.page_numbers}
 
-    if parsed_args.pagenos:
-        parsed_args.page_numbers = {int(x) - 1 for x in parsed_args.pagenos.split(",")}
+    if parsed_args.pagenos is not None:
+        try:
+            parsed_args.page_numbers = {
+                _positive_page_number(x) - 1 for x in parsed_args.pagenos.split(",")
+            }
+        except argparse.ArgumentTypeError as err:
+            parser.error(f"argument --pagenos/-p: {err}")
 
     if parsed_args.output_type == "text" and parsed_args.outfile != "-":
         for override, alttype in OUTPUT_TYPES:
