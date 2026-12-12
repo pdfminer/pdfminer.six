@@ -5,6 +5,7 @@ output it to plain text, html, xml or tags.
 
 import argparse
 import logging
+import os
 import sys
 from collections.abc import Container, Iterable
 from typing import Any
@@ -62,7 +63,12 @@ def extract_text(
             with open(fname, "rb") as fp:
                 pdfminer.high_level.extract_text_to_fp(fp, **locals())
     else:
-        # Use context manager for file output, ensuring proper cleanup
+        if os.path.exists(outfile):
+            # Check every input before truncating the output, even for iterators.
+            files = tuple(files)
+            if any(os.path.samefile(outfile, name) for name in files):
+                raise PDFValueError(f"Output file is also an input file: {outfile}")
+
         with open(outfile, "wb") as outfp:
             for fname in files:
                 with open(fname, "rb") as fp:
