@@ -7,6 +7,7 @@ import re
 import sys
 from argparse import ArgumentParser
 from collections.abc import Container, Iterable
+from contextlib import nullcontext
 from typing import Any, TextIO, cast
 
 import pdfminer
@@ -432,8 +433,9 @@ def main(argv: list[str] | None = None) -> None:
     else:
         codec = None
 
-    # Use context manager for file output, ensuring proper cleanup
-    with sys.stdout if args.outfile == "-" else open(args.outfile, "w") as outfp:
+    with (
+        nullcontext(sys.stdout) if args.outfile == "-" else open(args.outfile, "w")
+    ) as outfp:
         for fname in args.files:
             if args.extract_toc:
                 dumpoutline(

@@ -1,5 +1,6 @@
-import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 
 import pytest
 
@@ -67,15 +68,18 @@ class TestDumpPDF(unittest.TestCase):
 
     def assert_de_DE(self, path):
         absolute_path = absolute_sample_path(path)
-        with tempfile.NamedTemporaryFile("w+") as outfh:
-            dumppdf.main(
-                ["--password", "foo", "--objects", "1", "-o", outfh.name, absolute_path]
-            )
-            outfh.flush()
-            outfh.seek(0, 0)
-            for spam in outfh:
-                if "de-DE" in spam:
-                    self.assertEqual(
-                        spam.strip(),
-                        """<value><string size="5">de-DE</string></value>""",
-                    )
+        with redirect_stdout(StringIO()) as output:
+            dumppdf.main(["--password", "foo", "--objects", "1", absolute_path])
+        self.assertIn(
+            '<value><string size="5">de-DE</string></value>', output.getvalue()
+        )
+
+    def test_stdout_after_error(self):
+        """An input error must leave the caller's output stream open."""
+        with (
+            TemporaryFilePath() as missing,
+            redirect_stdout(StringIO()) as output,
+            pytest.raises(FileNotFoundError),
+        ):
+            dumppdf.main(["-o", "-", missing])
+        self.assertFalse(output.closed)
