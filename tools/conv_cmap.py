@@ -130,9 +130,18 @@ class CMapConverter:
 
     def dump_cmap(self, fp, enc):
         """Dump CMap data as JSON."""
+        if enc in ("UniJIS-UCS2-HW-H", "UniJIS-UCS2-HW-V"):
+            # Both Adobe CMaps use /UniJIS-UCS2-H usecmap. The HW column
+            # only lists overrides, including vertical forms for HW-V.
+            code2cid = self.code2cid.get("UniJIS-UCS2-H", {}).copy()
+            for lead, overrides in self.code2cid[enc].items():
+                code2cid[lead] = code2cid.get(lead, {}) | overrides
+        else:
+            code2cid = self.code2cid.get(enc)
+
         data = {
             "IS_VERTICAL": self.is_vertical.get(enc, False),
-            "CODE2CID": self.code2cid.get(enc),
+            "CODE2CID": code2cid,
         }
         json.dump(data, fp, ensure_ascii=False, separators=(",", ":"))
 
