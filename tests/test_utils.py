@@ -11,6 +11,7 @@ from pdfminer.utils import (
     Rect,
     apply_matrix_pt,
     apply_matrix_rect,
+    apply_png_predictor,
     format_int_alpha,
     format_int_roman,
     mult_matrix,
@@ -121,6 +122,31 @@ class TestFunctions:
         assert format_int_roman(90) == "xc"
         assert format_int_roman(91) == "xci"
         assert format_int_roman(100) == "c"
+
+
+class TestPngPredictor:
+    # A three-channel, two-pixel row is six bytes, three times `columns`.
+    row = bytes([10, 20, 30, 40, 50, 60])
+
+    @pytest.mark.parametrize(
+        ("filter_type", "expected_row"),
+        [
+            # Up: the prior row is all zeroes, so the row is unchanged.
+            (2, [10, 20, 30, 40, 50, 60]),
+            # Average.
+            (3, [10, 20, 30, 45, 60, 75]),
+            # Paeth.
+            (4, [10, 20, 30, 50, 70, 90]),
+        ],
+    )
+    def test_first_multichannel_row_is_decoded_whole(
+        self, filter_type: int, expected_row: list[int]
+    ) -> None:
+        data = bytes([filter_type]) + self.row
+        decoded = apply_png_predictor(
+            pred=15, colors=3, columns=2, bitspercomponent=8, data=data
+        )
+        assert decoded == bytes(expected_row)
 
 
 @pytest.mark.parametrize(
