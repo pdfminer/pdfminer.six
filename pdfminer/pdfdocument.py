@@ -200,6 +200,8 @@ class PDFXRef(PDFBaseXRef):
         return self.offsets.keys()
 
     def get_pos(self, objid: int) -> tuple[int | None, int, int]:
+        if not isinstance(objid, int) or isinstance(objid, bool):
+            raise PDFKeyError(objid)
         return self.offsets[objid]
 
 
@@ -240,17 +242,33 @@ class PDFXRefFallback(PDFXRef):
                     if settings.STRICT:
                         raise PDFSyntaxError(f"N is not defined: {stream!r}") from None
                     n = 0
+                if not isinstance(n, int) or isinstance(n, bool):
+                    if settings.STRICT:
+                        raise PDFSyntaxError(f"N is not an integer: {n!r}")
+                    log.warning("Invalid /N value %r in ObjStm %d", n, objid)
+                    n = 0
                 parser1 = PDFStreamParser(stream.get_data())
-                objs: list[int] = []
+                objs: list[object] = []
                 try:
                     while 1:
                         (_, obj) = parser1.nextobject()
-                        objs.append(cast(int, obj))
+                        objs.append(obj)
                 except PSEOF:
                     pass
                 n = min(n, len(objs) // 2)
                 for index in range(n):
                     objid1 = objs[index * 2]
+                    if not isinstance(objid1, int) or isinstance(objid1, bool):
+                        if settings.STRICT:
+                            raise PDFSyntaxError(
+                                f"Invalid object id in ObjStm {objid}: {objid1!r}"
+                            )
+                        log.warning(
+                            "Skipping non-integer object id %r in ObjStm %d",
+                            objid1,
+                            objid,
+                        )
+                        continue
                     self.offsets[objid1] = (objid, index, 0)
 
 
@@ -306,6 +324,8 @@ class PDFXRefStream(PDFBaseXRef):
                     yield start + i
 
     def get_pos(self, objid: int) -> tuple[int | None, int, int]:
+        if not isinstance(objid, int) or isinstance(objid, bool):
+            raise PDFKeyError(objid)
         index = 0
         for start, nobjs in self.ranges:
             if start <= objid and objid < start + nobjs:
@@ -838,6 +858,8 @@ class PDFDocument:
         """
         if not self.xrefs:
             raise PDFException("PDFDocument is not initialized")
+        if not isinstance(objid, int) or isinstance(objid, bool):
+            raise PDFObjectNotFound(objid)
         log.debug("getobj: objid=%r", objid)
         obj: object  # Initialize to satisfy mypy; always assigned in branches below
         genno: int
