@@ -3,14 +3,32 @@ import unittest
 from pdfminer.high_level import extract_pages
 from pdfminer.layout import (
     LAParams,
+    LTChar,
     LTLayoutContainer,
     LTTextBoxHorizontal,
     LTTextBoxVertical,
     LTTextLineHorizontal,
     LTTextLineVertical,
 )
+from pdfminer.pdffont import PDFFont
 from pdfminer.utils import Plane
 from tests.helpers import absolute_sample_path
+
+
+class TestLTChar(unittest.TestCase):
+    def test_horizontal_bbox_uses_font_ascent_and_descent(self):
+        font = PDFFont({"FontName": "Test", "Ascent": 800, "Descent": -400}, {})
+        char = LTChar((1, 0, 0, 1, 0, 0), font, 10, 1, 0, "A", 0.5, 0, None, None)
+
+        self.assertEqual(char.bbox, (0, -4, 5, 8))
+        self.assertEqual(char.size, 10)
+
+    def test_horizontal_bbox_falls_back_when_ascent_is_missing(self):
+        font = PDFFont({"FontName": "Fallback", "Ascent": 0, "Descent": -200}, {})
+        char = LTChar((1, 0, 0, 1, 0, 0), font, 10, 1, 0, "A", 0.5, 0, None, None)
+
+        self.assertEqual(char.bbox, (0, -2, 5, 8))
+        self.assertEqual(char.size, 10)
 
 
 class TestGroupTextLines(unittest.TestCase):

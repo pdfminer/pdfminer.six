@@ -1,5 +1,6 @@
 import heapq
 import logging
+import math
 from collections.abc import Iterable, Iterator, Sequence
 from typing import (
     Generic,
@@ -378,7 +379,10 @@ class LTChar(LTComponent, LTText):
         else:
             # horizontal
             descent = font.get_descent() * fontsize
-            bbox = (0, descent + rise, self.adv, descent + rise + fontsize)
+            ascent = font.get_ascent() * fontsize
+            if ascent <= 0:
+                ascent = descent + fontsize
+            bbox = (0, descent + rise, self.adv, ascent + rise)
         (a, b, c, d, _e, _f) = self.matrix
         self.upright = a * d * scaling > 0 and b * c <= 0
         (x0, y0, x1, y1) = apply_matrix_rect(self.matrix, bbox)
@@ -390,7 +394,7 @@ class LTChar(LTComponent, LTText):
         if font.is_vertical():
             self.size = self.width
         else:
-            self.size = self.height
+            self.size = fontsize * math.hypot(c, d)
 
     def __repr__(self) -> str:
         return (
