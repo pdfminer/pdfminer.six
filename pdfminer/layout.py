@@ -967,6 +967,13 @@ class LTFigure(LTLayoutContainer):
 
     def analyze(self, laparams: LAParams) -> None:
         if not laparams.all_texts:
+            # Text in figures is ignored entirely, also in the output.
+            self._objs = [
+                obj for obj in self._objs if not isinstance(obj, (LTChar, LTAnno))
+            ]
+            for obj in self._objs:
+                if isinstance(obj, LTFigure):
+                    obj.analyze(laparams)
             return
         LTLayoutContainer.analyze(self, laparams)
 
