@@ -131,7 +131,13 @@ class LTText:
 
 
 class LTComponent(LTItem):
-    """Object with a bounding box"""
+    """Object with a bounding box.
+
+    Attributes `x0`, `y0`, `x1`, `y1`, and `bbox` describe the normalized
+    axis-aligned bounding box `(x0, y0, x1, y1)` where `x0 <= x1` and
+    `y0 <= y1`, with `(x0, y0)` at the bottom-left corner and `(x1, y1)` at
+    the upper-right corner.
+    """
 
     def __init__(self, bbox: Rect) -> None:
         LTItem.__init__(self)
@@ -204,7 +210,11 @@ class LTComponent(LTItem):
 
 
 class LTCurve(LTComponent):
-    """A generic Bezier curve
+    """A generic Bezier curve.
+
+    `pts` holds the ordered `(x, y)` coordinates defining the path geometry.
+    Inherited attributes `bbox`, `x0`, `y0`, `x1`, and `y1` hold the
+    axis-aligned bounding box covering `pts`.
 
     The parameter `original_path` contains the original
     pathing information from the pdf (e.g. for reconstructing Bezier Curves).
@@ -243,6 +253,13 @@ class LTLine(LTCurve):
     """A single straight line.
 
     Could be used for separating text or figures.
+
+    `pts` stores the two line endpoints `[p0, p1]` in drawing order.
+    Inherited attributes `bbox`, `x0`, `y0`, `x1`, and `y1` store the
+    axis-aligned bounding box `(min(x), min(y), max(x), max(y))`. For
+    diagonal lines sloping downward from left to right, `(x0, y0)` and
+    `(x1, y1)` are the opposite corners of the enclosing rectangle; use
+    `pts` to obtain the true line endpoints.
     """
 
     def __init__(

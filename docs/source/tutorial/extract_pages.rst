@@ -20,6 +20,17 @@ though an ``LTTextBox`` will give you an ``LTTextLine``, and these in turn can
 be iterated through to get an ``LTChar``. See the diagram here:
 :ref:`topic_pdf_to_text_layout`.
 
+.. note::
+
+   Every ``LTComponent`` (including ``LTTextBox``, ``LTFigure``, ``LTLine``,
+   ``LTRect``, ``LTCurve``, ``LTImage``, and ``LTChar``) exposes ``x0``,
+   ``y0``, ``x1``, ``y1``, and ``bbox`` as its normalized axis-aligned
+   bounding box ``(min_x, min_y, max_x, max_y)``, where ``(x0, y0)`` is the
+   bottom-left corner and ``(x1, y1)`` is the upper-right corner. For
+   ``LTLine`` and ``LTCurve`` objects, use ``pts`` to access the actual line
+   endpoints ``[p0, p1]`` or curve vertices, because ``(x0, y0)`` and
+   ``(x1, y1)`` reflect the enclosing rectangle for diagonal segments.
+
 Let's say we want to extract all of the text. We could do:
 
 .. code-block:: python
