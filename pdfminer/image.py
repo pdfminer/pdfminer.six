@@ -295,13 +295,30 @@ class ImageWriter:
             stem = "image"
         return stem
 
+    @staticmethod
+    def _sanitize_ext(ext: str) -> str:
+        # The extension is built from values that also come from the PDF
+        # (image.bits and image.srcsize, read with get_any and not type
+        # checked), so it gets the same treatment as the name. basename is
+        # not usable here because it would eat the leading dot.
+        return ext.replace("\\", "/").replace("/", "_").replace("\0", "")
+
+    def _path_in_outdir(self, name: str) -> str:
+        """Join name onto outdir and refuse anything that is not directly in it."""
+        outdir = os.path.realpath(self.outdir)
+        path = os.path.realpath(os.path.join(outdir, name))
+        if os.path.dirname(path) != outdir:
+            raise PDFValueError(f"Image name {name!r} escapes the output directory")
+        return path
+
     def _create_unique_image_name(self, image: LTImage, ext: str) -> tuple[str, str]:
         stem = self._sanitize_name(image.name)
+        ext = self._sanitize_ext(ext)
         name = stem + ext
-        path = os.path.join(self.outdir, name)
+        path = self._path_in_outdir(name)
         img_index = 0
         while os.path.exists(path):
             name = f"{stem}.{img_index}{ext}"
-            path = os.path.join(self.outdir, name)
+            path = self._path_in_outdir(name)
             img_index += 1
         return name, path
