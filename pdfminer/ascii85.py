@@ -4,8 +4,27 @@ import re
 from base64 import a85decode
 from binascii import unhexlify
 
-start_re = re.compile(rb"^\s*<?\s*~\s*")
-end_re = re.compile(rb"\s*~\s*>?\s*$")
+_WS = b" \t\n\r\f\v"
+
+
+def _strip_start(data: bytes) -> bytes:
+    trimmed = data.lstrip(_WS)
+    if trimmed.startswith(b"<"):
+        trimmed = trimmed[1:].lstrip(_WS)
+    if trimmed.startswith(b"~"):
+        return trimmed[1:].lstrip(_WS)
+    return data
+
+
+def _strip_end(data: bytes) -> bytes:
+    trimmed = data.rstrip(_WS)
+    if trimmed.endswith(b">"):
+        before_gt = trimmed[:-1].rstrip(_WS)
+        if before_gt.endswith(b"~"):
+            return before_gt[:-1].rstrip(_WS)
+    if trimmed.endswith(b"~"):
+        return trimmed[:-1].rstrip(_WS)
+    return data
 
 
 def ascii85decode(data: bytes) -> bytes:
@@ -22,8 +41,8 @@ def ascii85decode(data: bytes) -> bytes:
     ASCII85 digits, so we can't strip them.  We settle on a compromise
     where we strip leading `<~` or `~` and trailing `~` or `~>`.
     """
-    data = start_re.sub(b"", data)
-    data = end_re.sub(b"", data)
+    data = _strip_start(data)
+    data = _strip_end(data)
     return a85decode(data)
 
 

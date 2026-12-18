@@ -1,6 +1,7 @@
 """Test of various compression/encoding modules (previously in doctests)"""
 
 import binascii
+import time
 
 from pdfminer.arcfour import Arcfour
 from pdfminer.ascii85 import ascii85decode, asciihexdecode
@@ -44,6 +45,18 @@ class TestAscii85:
         assert (
             ascii85decode(b"<^BVT:K:=9<E)pd;BS_1:/aSV;ag~") == b"VARIOUS UTTER NONSENSE"
         )
+        assert ascii85decode(b" < ~ E,9)oF*2M7/c ~ > ") == b"pleasure."
+
+    def test_ascii85decode_long_whitespace_is_linear(self):
+        start = time.time()
+        assert ascii85decode(b" " * 100000) == b""
+        assert ascii85decode(b"<~" + b" " * 100000 + b"~>") == b""
+        assert ascii85decode(b"~" + b" " * 100000 + b"E,9)oF*2M7/c") == b"pleasure."
+        assert (
+            ascii85decode(b"9jqo^" + b" " * 100000 + b"BlbD-BleB1DJ+*+F(f,q")
+            == b"Man is distinguished"
+        )
+        assert time.time() - start < 2.0
 
     def test_asciihexdecode(self):
         assert asciihexdecode(b"61 62 2e6364   65") == b"ab.cde"
