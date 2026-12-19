@@ -11,6 +11,16 @@ from pdfminer.psparser import PSLiteral
 from tests.helpers import absolute_sample_path
 
 
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [({}, "unknown"), (PSLiteral("Arial"), "Arial"), ("Courier", "Courier")],
+)
+def test_font_name_for_xml(name, expected):
+    """Malformed font names must not reach the XML escaper as dictionaries."""
+    font = PDFFont({"FontName": name}, {})
+    assert font.fontname == expected
+
+
 def test_get_cmap():
     """Test if cmap file is read from pdfminer/cmap
 
