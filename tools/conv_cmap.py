@@ -117,6 +117,10 @@ class CMapConverter:
                         put(vmap, code, cid, True)
                     for code in hcodes:
                         put(hmap, code, cid, True)
+                        # The vertical CMap is built on the horizontal one
+                        # (usecmap), so it keeps these codes too, unless a
+                        # vertical code overrides them.
+                        put(vmap, code, cid)
                 else:
                     for code in hcodes:
                         put(hmap, code, cid)
