@@ -110,24 +110,36 @@ def resolve1(x: object, default: object = None) -> Any:
     If this is an array or dictionary, it may still contains
     some indirect objects inside.
     """
+    seen: set[int] = set()
     while isinstance(x, PDFObjRef):
+        if x.objid in seen:
+            # Guard against self-referential indirect objects, which would
+            # otherwise loop forever (see issue #1345).
+            break
+        seen.add(x.objid)
         x = x.resolve(default=default)
     return x
 
 
-def resolve_all(x: object, default: object = None) -> Any:
+def resolve_all(x: object, default: object = None, _visited: frozenset[int] | None = None) -> Any:
     """Recursively resolves the given object and all the internals.
 
     Make sure there is no indirect reference within the nested object.
     This procedure might be slow.
     """
+    if _visited is None:
+        _visited = frozenset()
     while isinstance(x, PDFObjRef):
+        if x.objid in _visited:
+            # Guard against cyclic indirect references.
+            return x
+        _visited = _visited | {x.objid}
         x = x.resolve(default=default)
     if isinstance(x, list):
-        x = [resolve_all(v, default=default) for v in x]
-    elif isinstance(x, dict):
-        for k, v in x.items():
-            x[k] = resolve_all(v, default=default)
+        return [resolve_all(v, default=default, _visited=_visited) for v in x]
+    if isinstance(x, dict):
+        for k in list(x.keys()):
+            x[k] = resolve_all(x[k], default=default, _visited=_visited)
     return x
 
 
