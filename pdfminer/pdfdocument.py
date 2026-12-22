@@ -837,7 +837,9 @@ class PDFDocument:
         :raises PDFObjectNotFound if objid does not exist in PDF
         """
         if not self.xrefs:
-            raise PDFException("PDFDocument is not initialized")
+            # Reached while loading the xref itself, e.g. a bad offset lands on a
+            # stream with an indirect /Length. Signal it so the fallback runs.
+            raise PDFNoValidXRef("PDFDocument is not initialized")
         log.debug("getobj: objid=%r", objid)
         obj: object  # Initialize to satisfy mypy; always assigned in branches below
         genno: int
