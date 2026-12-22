@@ -7,6 +7,9 @@ from pdfminer.pdfexceptions import PDFEOFError, PDFException
 
 logger = logging.getLogger(__name__)
 
+# PDF LZW codewords are at most 12 bits wide.
+_MAX_TABLE_SIZE = 1 << 12
+
 
 class CorruptDataError(PDFException):
     pass
@@ -62,10 +65,13 @@ class LZWDecoder:
         else:
             if code < len(self.table):
                 x = cast(bytes, self.table[code])  # assume not None
-                self.table.append(self.prevbuf + x[:1])
-            elif code == len(self.table):
-                self.table.append(self.prevbuf + self.prevbuf[:1])
-                x = cast(bytes, self.table[code])
+                # Once the dictionary is full, keep decoding existing codes
+                # until a clear code arrives, without growing it further.
+                if len(self.table) < _MAX_TABLE_SIZE:
+                    self.table.append(self.prevbuf + x[:1])
+            elif code == len(self.table) and code < _MAX_TABLE_SIZE:
+                x = self.prevbuf + self.prevbuf[:1]
+                self.table.append(x)
             else:
                 raise CorruptDataError
             table_length = len(self.table)
@@ -92,11 +98,11 @@ class LZWDecoder:
             yield x
 
             logger.debug(
-                "nbits=%d, code=%d, output=%r, table=%r",
+                "nbits=%d, code=%d, output_size=%d, table_size=%d",
                 self.nbits,
                 code,
-                x,
-                self.table[258:],
+                len(x),
+                len(self.table),
             )
 
 

@@ -4,9 +4,6 @@ import re
 from base64 import a85decode
 from binascii import unhexlify
 
-start_re = re.compile(rb"^\s*<?\s*~\s*")
-end_re = re.compile(rb"\s*~\s*>?\s*$")
-
 
 def ascii85decode(data: bytes) -> bytes:
     """In ASCII85 encoding, every four bytes are encoded with five ASCII
@@ -22,8 +19,20 @@ def ascii85decode(data: bytes) -> bytes:
     ASCII85 digits, so we can't strip them.  We settle on a compromise
     where we strip leading `<~` or `~` and trailing `~` or `~>`.
     """
-    data = start_re.sub(b"", data)
-    data = end_re.sub(b"", data)
+    # Examine only the boundaries so whitespace runs cannot cause regex
+    # backtracking. Keep the original data unless a marker is found.
+    start = data.lstrip()
+    if start.startswith(b"<"):
+        start = start[1:].lstrip()
+    if start.startswith(b"~"):
+        data = start[1:].lstrip()
+
+    end = data.rstrip()
+    if end.endswith(b">"):
+        end = end[:-1].rstrip()
+    if end.endswith(b"~"):
+        data = end[:-1].rstrip()
+
     return a85decode(data)
 
 

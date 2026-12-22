@@ -15,6 +15,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Endless recursion issue with circular or corrupted `Prev` chains in cross-refeerence tables ([#1253](https://github.com/pdfminer/pdfminer.six/pull/1253))
 - WinAnsiEncoding code 0xAD decoded as space instead of hyphen ([#1291](https://github.com/pdfminer/pdfminer.six/pull/1291))
 
+### Security
+
+- Avoid quadratic-time ASCII85 delimiter stripping (CVE-2026-152863).
+- Bound the LZW dictionary to 12-bit codes and avoid copying it for logging (CVE-2026-152864).
+
 ## [20260107]
 
 ### Added
