@@ -121,7 +121,9 @@ def resolve1(x: object, default: object = None) -> Any:
     return x
 
 
-def resolve_all(x: object, default: object = None, _visited: frozenset[int] | None = None) -> Any:
+def resolve_all(
+    x: object, default: object = None, _visited: frozenset[int] | None = None
+) -> Any:
     """Recursively resolves the given object and all the internals.
 
     Make sure there is no indirect reference within the nested object.
