@@ -38,9 +38,10 @@ from pdfminer.pdfcolor import PDFColorSpace
 from pdfminer.pdfdevice import PDFTextDevice
 from pdfminer.pdfexceptions import PDFValueError
 from pdfminer.pdffont import PDFFont, PDFUnicodeNotDefined
-from pdfminer.pdfinterp import PDFGraphicState, PDFResourceManager
+from pdfminer.pdfinterp import PDFGraphicState, PDFResourceManager, PDFStackT
 from pdfminer.pdfpage import PDFPage
 from pdfminer.pdftypes import PDFStream
+from pdfminer.psparser import PSLiteral
 from pdfminer.utils import (
     AnyIO,
     Matrix,
@@ -230,6 +231,14 @@ class PDFLayoutAnalyzer(PDFTextDevice):
                 )
                 self.cur_item.add(curve)
 
+    def _get_char_text(self, font: PDFFont, cid: int) -> str:
+        try:
+            text = font.to_unichr(cid)
+            assert isinstance(text, str), str(type(text))
+        except PDFUnicodeNotDefined:
+            text = self.handle_undefined_char(font, cid)
+        return text
+
     def render_char(
         self,
         matrix: Matrix,
@@ -241,11 +250,7 @@ class PDFLayoutAnalyzer(PDFTextDevice):
         ncs: PDFColorSpace,
         graphicstate: PDFGraphicState,
     ) -> float:
-        try:
-            text = font.to_unichr(cid)
-            assert isinstance(text, str), str(type(text))
-        except PDFUnicodeNotDefined:
-            text = self.handle_undefined_char(font, cid)
+        text = self._get_char_text(font, cid)
         textwidth = font.char_width(cid)
         textdisp = font.char_disp(cid)
         item = LTChar(
@@ -337,6 +342,33 @@ class TextConverter(PDFConverter[AnyIO]):
         super().__init__(rsrcmgr, outfp, codec=codec, pageno=pageno, laparams=laparams)
         self.showpageno = showpageno
         self.imagewriter = imagewriter
+        self._actual_text_depth = 0
+        self._actual_text = ""
+
+    def begin_page(self, page: PDFPage, ctm: Matrix) -> None:
+        self._actual_text_depth = 0
+        super().begin_page(page, ctm)
+
+    def begin_tag(self, tag: PSLiteral, props: PDFStackT | None = None) -> None:
+        if self._actual_text_depth:
+            # The outer replacement covers all nested marked content.
+            self._actual_text_depth += 1
+        elif isinstance(props, dict):
+            value = props.get("ActualText")
+            if isinstance(value, bytes):
+                self._actual_text = utils.decode_text(value)
+                self._actual_text_depth = 1
+
+    def end_tag(self) -> None:
+        if self._actual_text_depth:
+            self._actual_text_depth -= 1
+
+    def _get_char_text(self, font: PDFFont, cid: int) -> str:
+        if self._actual_text_depth:
+            # Emit the replacement once, retaining every glyph's advance.
+            text, self._actual_text = self._actual_text, ""
+            return text
+        return super()._get_char_text(font, cid)
 
     def write_text(self, text: str) -> None:
         text = utils.compatible_encode_method(text, self.codec, "ignore")
