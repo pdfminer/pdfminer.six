@@ -1,4 +1,5 @@
 import unittest
+from io import BytesIO
 
 from pdfminer.high_level import extract_pages, extract_text
 from pdfminer.layout import LAParams, LTTextContainer
@@ -204,3 +205,33 @@ class TestExtractPages(unittest.TestCase):
         elements = [element for element in page if isinstance(element, LTTextContainer)]
         self.assertEqual(len(elements), 1)
         self.assertEqual(elements[0].get_text(), "Text1\nText2\nText3\n")
+
+
+def _extract_span(span: bytes) -> str:
+    content = b"BT /F1 12 Tf (o) Tj " + span + b" (ice) Tj ET"
+    pdf = (
+        b"%%PDF-1.4\n"
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
+        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
+        b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+        b"/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 "
+        b"/BaseFont /Helvetica >> >> >> /Contents 4 0 R >> endobj\n"
+        b"4 0 obj << /Length %d >> stream\n%s\nendstream\nendobj\n"
+        b"trailer << /Root 1 0 R /Size 5 >>\n%%%%EOF\n"
+    )
+    return extract_text(BytesIO(pdf % (len(content), content))).strip()
+
+
+def test_actual_text_ligature():
+    span = b"/Span << /ActualText <FEFF00660066> >> BDC (X) Tj EMC"
+    assert _extract_span(span) == "office"
+
+
+def test_actual_text_once_for_nested_content():
+    span = b"/Span << /ActualText (ff) >> BDC /Span BMC (X) Tj EMC (Y) Tj EMC"
+    assert _extract_span(span) == "office"
+
+
+def test_invalid_actual_text_preserves_glyphs():
+    span = b"/Span << /ActualText 42 >> BDC (ff) Tj EMC"
+    assert _extract_span(span) == "office"
