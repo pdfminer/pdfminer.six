@@ -134,6 +134,12 @@ def apply_tiff_predictor(
     if bitspercomponent != 8:
         error_msg = f"Unsupported `bitspercomponent': {bitspercomponent}"
         raise PDFValueError(error_msg)
+    if colors <= 0 or columns <= 0:
+        error_msg = "Colors and Columns must be positive"
+        raise PDFValueError(error_msg)
+    if len(data) % (colors * columns) != 0:
+        error_msg = "Truncated TIFF predictor scanline"
+        raise PDFValueError(error_msg)
     bpp = colors * (bitspercomponent // 8)
     nbytes = columns * bpp
     buf: list[int] = []
