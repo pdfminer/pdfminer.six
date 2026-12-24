@@ -4,6 +4,7 @@ import pathlib
 import pytest
 
 from pdfminer.layout import LTComponent
+from pdfminer.pdfexceptions import PDFValueError
 from pdfminer.utils import (
     Matrix,
     Plane,
@@ -11,6 +12,7 @@ from pdfminer.utils import (
     Rect,
     apply_matrix_pt,
     apply_matrix_rect,
+    apply_tiff_predictor,
     format_int_alpha,
     format_int_roman,
     mult_matrix,
@@ -246,3 +248,53 @@ def test_apply_matrix_pt(m0: Matrix, p0: Point, expected: Point) -> None:
 def test_apply_matrix_rect_outside(m0: Matrix, r0: Rect, expected: Rect) -> None:
     """Test rotation examples based on PDF reference 4.2.2 Common Transformations"""
     assert apply_matrix_rect(m0, r0) == expected
+
+
+@pytest.mark.parametrize(
+    ("colors", "columns", "data"),
+    [
+        (0, 4, b"\x01\x02\x03\x04"),
+        (1, 0, b"\x01"),
+        (0, 0, b""),
+        (-1, 4, b"\x01\x02\x03\x04"),
+        (1, -4, b"\x01\x02\x03\x04"),
+        (-1, -4, b"\x01\x02\x03\x04"),
+        (-1, -1, b"\x01"),
+    ],
+)
+def test_apply_tiff_predictor_invalid_geometry(
+    colors: int, columns: int, data: bytes
+) -> None:
+    with pytest.raises(PDFValueError, match="Colors and Columns must be positive"):
+        apply_tiff_predictor(colors, columns, 8, data)
+
+
+@pytest.mark.parametrize(
+    ("colors", "columns", "data"),
+    [
+        (1, 4, b"\x01\x02"),
+        (1, 4, b"\x01\x02\x03\x04\x05"),
+        (3, 2, b"\x01\x02\x03\x04\x05"),
+    ],
+)
+def test_apply_tiff_predictor_truncated_scanline(
+    colors: int, columns: int, data: bytes
+) -> None:
+    with pytest.raises(PDFValueError, match="Truncated TIFF predictor scanline"):
+        apply_tiff_predictor(colors, columns, 8, data)
+
+
+def test_apply_tiff_predictor_valid_and_empty_unchanged() -> None:
+    assert (
+        apply_tiff_predictor(1, 4, 8, bytes([10, 1, 1, 1, 20, 2, 2, 2]))
+        == b"\n\x0b\x0c\r\x14\x16\x18\x1a"
+    )
+    assert apply_tiff_predictor(3, 2, 8, bytes(range(12))) == bytes(
+        [0, 1, 2, 3, 5, 7, 6, 7, 8, 15, 17, 19]
+    )
+    assert apply_tiff_predictor(1, 4, 8, b"") == b""
+
+
+def test_apply_tiff_predictor_unsupported_bitspercomponent() -> None:
+    with pytest.raises(PDFValueError, match="Unsupported `bitspercomponent'"):
+        apply_tiff_predictor(1, 4, 4, b"\x01\x02\x03\x04")
