@@ -70,6 +70,12 @@ class TestPlane:
         result = list(plane.find((0, 0, 100, 100)))
         assert result == [obj]
 
+    def test_find_object_at_negative_fractional_coordinates(self):
+        plane = Plane((-100, -100, 100, 100))
+        obj = LTComponent((-0.5, 10, 5, 20))
+        plane.add(obj)
+        assert list(plane.find((-30, 10, -0.4, 20))) == [obj]
+
     @staticmethod
     def given_plane_with_one_object(object_size=50, gridsize=50):
         bounding_box = (0, 0, 100, 100)

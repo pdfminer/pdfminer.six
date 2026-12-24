@@ -1,6 +1,7 @@
 """Miscellaneous Routines."""
 
 import io
+import math
 import pathlib
 import string
 from collections.abc import Callable, Iterable, Iterator
@@ -370,7 +371,7 @@ def fsplit(pred: Callable[[_T], bool], objs: Iterable[_T]) -> tuple[list[_T], li
 
 def drange(v0: float, v1: float, d: int) -> range:
     """Returns a discrete range."""
-    return range(int(v0) // d, int(v1 + d) // d)
+    return range(math.floor(v0) // d, math.floor(v1 + d) // d)
 
 
 def get_bound(pts: Iterable[Point]) -> Rect:
