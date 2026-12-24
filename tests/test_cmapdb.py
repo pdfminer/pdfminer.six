@@ -19,6 +19,18 @@ def test_unijis_halfwidth_cmap(name: str, degree_cid: int) -> None:
     assert list(cmap.decode(text)) == [2807, 264, 720, degree_cid, 3382]
 
 
+@pytest.mark.parametrize(
+    ("name", "punctuation_cid"),
+    [("ETenms-B5-H", 110), ("ETenms-B5-V", 13646)],
+)
+def test_etenms_b5_cmap(name: str, punctuation_cid: int) -> None:
+    """Keep single-byte overrides alongside inherited Big Five characters."""
+    cmap = CMapDB.get_cmap(name)
+    # Both maps override A (41). Only the vertical map overrides A14B.
+    text = bytes.fromhex("41 A140 A14B A440")
+    assert list(cmap.decode(text)) == [34, 99, punctuation_cid, 595]
+
+
 def test_identity_cmap_odd_length_buffer():
     """
     Test that IdentityCMap.decode() handles odd-length buffers correctly.

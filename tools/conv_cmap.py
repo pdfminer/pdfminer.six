@@ -4,6 +4,15 @@ import codecs
 import json
 import sys
 
+# The cid2code columns for these CMaps contain only overrides. load() already
+# includes the single-byte overrides from ETenms-B5-H in ETenms-B5-V.
+BASE_CMAPS = {
+    "UniJIS-UCS2-HW-H": "UniJIS-UCS2-H",
+    "UniJIS-UCS2-HW-V": "UniJIS-UCS2-H",
+    "ETenms-B5-H": "ETen-B5-H",
+    "ETenms-B5-V": "ETen-B5-H",
+}
+
 
 class CMapConverter:
     def __init__(self, enc2codec=None):
@@ -130,12 +139,13 @@ class CMapConverter:
 
     def dump_cmap(self, fp, enc):
         """Dump CMap data as JSON."""
-        if enc in ("UniJIS-UCS2-HW-H", "UniJIS-UCS2-HW-V"):
-            # Both Adobe CMaps use /UniJIS-UCS2-H usecmap. The HW column
-            # only lists overrides, including vertical forms for HW-V.
-            code2cid = self.code2cid.get("UniJIS-UCS2-H", {}).copy()
-            for lead, overrides in self.code2cid[enc].items():
-                code2cid[lead] = code2cid.get(lead, {}) | overrides
+        if enc in BASE_CMAPS:
+            code2cid = self.code2cid.get(BASE_CMAPS[enc], {}).copy()
+            for lead, value in self.code2cid[enc].items():
+                if isinstance(value, dict):
+                    code2cid[lead] = code2cid.get(lead, {}) | value
+                else:
+                    code2cid[lead] = value
         else:
             code2cid = self.code2cid.get(enc)
 
