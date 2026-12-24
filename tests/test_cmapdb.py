@@ -2,7 +2,33 @@
 
 import struct
 
-from pdfminer.cmapdb import IdentityCMap, IdentityCMapByte
+import pytest
+
+from pdfminer.cmapdb import CMapDB, IdentityCMap, IdentityCMapByte
+
+
+@pytest.mark.parametrize(
+    ("name", "degree_cid"),
+    [("UniJIS-UCS2-HW-H", 707), ("UniJIS-UCS2-HW-V", 8269)],
+)
+def test_unijis_halfwidth_cmap(name: str, degree_cid: int) -> None:
+    """Keep inherited characters alongside half-width and vertical overrides (#621)."""
+    cmap = CMapDB.get_cmap(name)
+    # A and § share a leading byte, but only A has a half-width override.
+    text = "装A§°箱".encode("utf-16-be")
+    assert list(cmap.decode(text)) == [2807, 264, 720, degree_cid, 3382]
+
+
+@pytest.mark.parametrize(
+    ("name", "punctuation_cid"),
+    [("ETenms-B5-H", 110), ("ETenms-B5-V", 13646)],
+)
+def test_etenms_b5_cmap(name: str, punctuation_cid: int) -> None:
+    """Keep single-byte overrides alongside inherited Big Five characters."""
+    cmap = CMapDB.get_cmap(name)
+    # Both maps override A (41). Only the vertical map overrides A14B.
+    text = bytes.fromhex("41 A140 A14B A440")
+    assert list(cmap.decode(text)) == [34, 99, punctuation_cid, 595]
 
 
 def test_identity_cmap_odd_length_buffer():
