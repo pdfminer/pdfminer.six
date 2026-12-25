@@ -96,6 +96,14 @@ class PDFObjRef(PDFObject):
     def __repr__(self) -> str:
         return f"<PDFObjRef:{self.objid}>"
 
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, PDFObjRef):
+            return NotImplemented
+        return self.doc is other.doc and self.objid == other.objid
+
+    def __hash__(self) -> int:
+        return hash((id(self.doc), self.objid))
+
     def resolve(self, default: object = None) -> Any:
         assert self.doc is not None
         try:
