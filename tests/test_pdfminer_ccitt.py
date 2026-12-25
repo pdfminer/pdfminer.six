@@ -1,4 +1,4 @@
-from pdfminer.ccitt import CCITTFaxDecoder, CCITTG4Parser
+from pdfminer.ccitt import CCITTFaxDecoder, CCITTG4Parser, ccittfaxdecode
 
 
 class TestCCITTG4Parser:
@@ -142,3 +142,65 @@ class TestCCITTFaxDecoder:
         decoder = CCITTFaxDecoder(5)
         decoder.output_line(0, b"0")
         assert decoder.close() == b"\x80"
+
+
+class TestCCITTGroup3:
+    # Run length codes from ITU-T T.4
+    EOL = "000000000001"
+    W0 = "00110101"
+    W2 = "0111"
+    W3 = "1000"
+    W8 = "10011"
+    B3 = "10"
+    B5 = "0011"
+    B8 = "000101"
+
+    # Two lines of 8 pixels: 2 white, 3 black, 3 white; then all black
+    LINE1 = W2 + B3 + W3
+    LINE2 = W0 + B8
+    ROWS = bytes([0b11000111, 0b00000000])
+
+    @staticmethod
+    def pack(bits: str) -> bytes:
+        bits += "0" * (-len(bits) % 8)
+        return bytes(int(bits[i : i + 8], 2) for i in range(0, len(bits), 8))
+
+    def decode(self, bits: str, **params: object) -> bytes:
+        return ccittfaxdecode(self.pack(bits), {"Columns": 8, **params})
+
+    def test_one_dimensional(self):
+        assert self.decode(self.LINE1 + self.LINE2, K=0) == self.ROWS
+
+    def test_k_defaults_to_zero(self):
+        assert self.decode(self.LINE1 + self.LINE2) == self.ROWS
+
+    def test_end_of_line_and_return_to_control(self):
+        bits = self.EOL + self.LINE1 + "000" + self.EOL + self.LINE2 + self.EOL * 6
+        assert self.decode(bits + "1111", K=0, EndOfLine=True) == self.ROWS
+
+    def test_byte_aligned_lines(self):
+        line1 = self.LINE1 + "0" * (-len(self.LINE1) % 8)
+        data = line1 + self.LINE2
+        assert self.decode(data, K=0, EncodedByteAlign=True) == self.ROWS
+
+    def test_rows_without_end_of_block(self):
+        bits = self.LINE1 + self.LINE2 + "11111111"
+        assert self.decode(bits, K=0, EndOfBlock=False, Rows=2) == self.ROWS
+
+    def test_black_is_1(self):
+        expected = bytes(b ^ 0xFF for b in self.ROWS)
+        assert self.decode(self.LINE1 + self.LINE2, K=0, BlackIs1=True) == expected
+
+    def test_makeup_code(self):
+        white_64_8 = "11011" + self.W8
+        data = ccittfaxdecode(self.pack(white_64_8), {"Columns": 72, "K": 0})
+        assert data == b"\xff" * 9
+
+    def test_unfinished_line_is_dropped(self):
+        assert self.decode(self.LINE1 + self.W2, K=0) == self.ROWS[:1]
+
+    def test_mixed_one_and_two_dimensional(self):
+        # A 1D line followed by a 2D line equal to it (three V0 codes)
+        bits = self.EOL + "1" + self.LINE1 + self.EOL + "0" + "111"
+        data = self.decode(bits, K=4, EndOfLine=True)
+        assert data == self.ROWS[:1] * 2
