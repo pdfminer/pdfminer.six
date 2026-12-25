@@ -19,7 +19,7 @@ from typing import (
     cast,
 )
 
-from pdfminer.pdfexceptions import PDFException, PDFValueError
+from pdfminer.pdfexceptions import PDFException
 
 
 def get_bytes(data: bytes) -> Iterator[int]:
@@ -553,17 +553,146 @@ class CCITTFaxDecoder(CCITTG4Parser):
         self._buf += arr.tobytes()
 
 
+class CCITTG3Decoder(CCITTFaxDecoder):
+    """Decoder for Group 3 data (ITU-T T.4), used when K is 0 or positive.
+
+    With K = 0 every line is one-dimensional (run lengths). With K > 0 each
+    line has a tag bit in front of it: 1 for a one-dimensional line, 0 for a
+    two-dimensional line coded against the line above.
+    """
+
+    # An end-of-line code is at least eleven 0 bits followed by a 1. No other
+    # code has that many, so any extra 0 bits in front of it are fill.
+    EOL_ZEROS = 11
+
+    def __init__(
+        self,
+        width: int,
+        k: int = 0,
+        rows: int = 0,
+        end_of_line: bool = False,
+        bytealign: bool = False,
+        reversed: bool = False,
+    ) -> None:
+        # Byte alignment is handled here, not by the two-dimensional parser
+        CCITTFaxDecoder.__init__(self, width, reversed=reversed)
+        self.k = k
+        self.rows = rows
+        self.end_of_line = end_of_line
+        self.line_bytealign = bytealign
+
+    def decode(self, data: bytes) -> bytes:
+        """Decode the whole stream and return the packed image rows."""
+        self._bits = "".join(f"{byte:08b}" for byte in data)
+        self._index = 0
+        self._after_eol = False
+        if self.width <= 0:
+            # A line without pixels would never use up any data
+            raise self.InvalidData(self.width)
+        self._skip_eol()
+        try:
+            while not self.rows or self._y < self.rows:
+                one_dimensional = self.k == 0 or self._read_bit() == "1"
+                # Two end-of-line codes in a row end the data
+                if self._skip_eol():
+                    break
+                if one_dimensional:
+                    self._decode_1d_line()
+                else:
+                    self._decode_2d_line()
+                self._after_eol = False
+                if not self._skip_eol() and self.line_bytealign:
+                    self._index = self._next_byte(self._index)
+        except self.EOFB:
+            pass
+        return self.close()
+
+    @staticmethod
+    def _next_byte(index: int) -> int:
+        return (index + 7) // 8 * 8
+
+    def _read_bit(self) -> str:
+        if self._index >= len(self._bits):
+            # Out of data: an unfinished line is dropped
+            raise self.EOFB
+        bit = self._bits[self._index]
+        self._index += 1
+        return bit
+
+    def _skip_eol(self) -> bool:
+        """Consume an end-of-line code, if one comes next."""
+        one = self._bits.find("1", self._index)
+        if one < 0 or one - self._index < self.EOL_ZEROS:
+            return False
+        # Without end-of-line codes, the padding before a byte boundary and the
+        # leading 0 bits of a long run must not look like one
+        if (
+            self.line_bytealign
+            and not self.end_of_line
+            and not self._after_eol
+            and one - self._next_byte(self._index) < self.EOL_ZEROS
+        ):
+            return False
+        self._index = one + 1
+        self._after_eol = True
+        return True
+
+    def _read_run(self, tree: BitParserState) -> int:
+        node: Any = tree
+        while isinstance(node, list):
+            node = node[int(self._read_bit())]
+        if node is None:
+            raise self.InvalidData(self._bits[: self._index][-13:])
+        return cast(int, node)
+
+    def _decode_1d_line(self) -> None:
+        x = 0
+        color = 1  # every line starts with a white run
+        while x < self.width:
+            tree = self.WHITE if color else self.BLACK
+            length = 0
+            while True:
+                run = self._read_run(tree)
+                length += run
+                if run < 64:
+                    # A terminating code ends the run; larger ones are make-up
+                    break
+            end = min(x + length, self.width)
+            self._curline[x:end] = array.array("b", [color]) * (end - x)
+            x = end
+            color = 1 - color
+        self._curpos = self.width
+        self._flush_line()
+
+    def _decode_2d_line(self) -> None:
+        y = self._y
+        self._accept = self._parse_mode
+        self._state = self.MODE
+        while self._y == y:
+            self._parse_bit(int(self._read_bit()))
+
+
 def ccittfaxdecode(data: bytes, params: dict[str, object]) -> bytes:
-    K = params.get("K")
-    if K == -1:
-        cols = cast(int, params.get("Columns"))
-        bytealign = cast(bool, params.get("EncodedByteAlign"))
-        reversed = cast(bool, params.get("BlackIs1"))
+    K = cast(int, params.get("K", 0))
+    cols = cast(int, params.get("Columns", 1728))
+    bytealign = cast(bool, params.get("EncodedByteAlign"))
+    reversed = cast(bool, params.get("BlackIs1"))
+    if K < 0:
         parser = CCITTFaxDecoder(cols, bytealign=bytealign, reversed=reversed)
-    else:
-        raise PDFValueError(K)
-    parser.feedbytes(data)
-    return parser.close()
+        parser.feedbytes(data)
+        return parser.close()
+
+    # Rows only limits the output when there is no end-of-block code to stop at
+    end_of_block = params.get("EndOfBlock", True)
+    decoder = CCITTG3Decoder(
+        cols,
+        k=K,
+        rows=0 if end_of_block else cast(int, params.get("Rows", 0)),
+        end_of_line=cast(bool, params.get("EndOfLine")),
+        bytealign=bytealign,
+        reversed=reversed,
+    )
+    return decoder.decode(data)
 
 
 # test
