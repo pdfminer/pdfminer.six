@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - Restore `cmap` and `cmap_clean` targets to `Makefile ([#1256](https://github.com/pdfminer/pdfminer.six/pull/1256))
 
+### Added
+
+- Expose `LTCurve.path_id` to identify the subpaths of a compound path ([#1024](https://github.com/pdfminer/pdfminer.six/issues/1024))
+
 ### Fixed
 
 - Reproducibility issue when generating cmap `.json.gz` files ([#1242](https://github.com/pdfminer/pdfminer.six/pull/1242))

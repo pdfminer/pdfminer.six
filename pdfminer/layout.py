@@ -210,7 +210,14 @@ class LTCurve(LTComponent):
     pathing information from the pdf (e.g. for reconstructing Bezier Curves).
 
     `dashing_style` contains the Dashing information if any.
+
+    Curves from the same compound path share a `path_id` within a layout
+    analyzer. Apply the fill rule (`evenodd`) to these subpaths together.
+    Use `original_path` to preserve winding direction for rectangles.
+    A `path_id` of `None` denotes an independent path.
     """
+
+    path_id: int | None = None
 
     def __init__(
         self,
