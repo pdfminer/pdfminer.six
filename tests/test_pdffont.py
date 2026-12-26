@@ -7,7 +7,7 @@ from pdfminer.layout import LAParams
 from pdfminer.pdffont import PDFCIDFont, PDFFont, get_widths
 from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
 from pdfminer.pdftypes import PDFObjRef
-from pdfminer.psparser import PSLiteral
+from pdfminer.psparser import PSKeywordTable, PSLiteral
 from tests.helpers import absolute_sample_path
 
 
@@ -25,6 +25,20 @@ def test_get_cmap():
 
     assert cmap.attrs.get("CMapName") == cmap_name
     assert len(cmap.code2cid) > 0
+
+
+@pytest.mark.parametrize(
+    "name", [PSKeywordTable.intern(b"Adobe"), PSLiteral("Adobe"), 1]
+)
+def test_cidsysteminfo_not_a_string(name: object):
+    """Registry and Ordering of a malformed font are ignored
+
+    Regression test for https://github.com/pdfminer/pdfminer.six/issues/871
+    """
+    spec = {"CIDSystemInfo": {"Registry": name, "Ordering": name}}
+    font = PDFCIDFont(PDFResourceManager(), spec)
+
+    assert font.cidcoding == "unknown-unknown"
 
 
 class MockPdfFont(PDFFont):
