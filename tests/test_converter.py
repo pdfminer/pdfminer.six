@@ -187,6 +187,51 @@ class TestPaintPath:
         ml_pdf_page = next(iter(ml_pdf))
         assert sum(type(item) is LTLine for item in ml_pdf_page) == 6
 
+    def test_compound_path_membership(self):
+        """Nested rectangles can form a hole or be two independent fills."""
+        outer = [("m", 0, 0), ("l", 8, 0), ("l", 8, 8), ("l", 0, 8), ("h",)]
+        inner = [("m", 2, 2), ("l", 2, 6), ("l", 6, 6), ("l", 6, 2), ("h",)]
+        analyzer = self._get_analyzer()
+        analyzer.cur_item = LTContainer([0, 0, 8, 8])
+        for path in (outer + inner, outer, inner, outer + inner):
+            analyzer.paint_path(PDFGraphicState(), False, True, True, path)
+
+        a, b, c, d, e, f = analyzer.cur_item
+        assert all(isinstance(r, LTRect) and r.evenodd for r in analyzer.cur_item)
+        assert a.original_path == c.original_path == e.original_path
+        assert b.original_path == d.original_path == f.original_path
+        assert b.original_path[1] == ("l", (2, 6))
+        assert a.path_id == b.path_id and a.path_id is not None
+        assert c.path_id is d.path_id is None
+        assert e.path_id == f.path_id and e.path_id is not None
+        assert e.path_id != a.path_id
+
+    def test_empty_moves_do_not_create_compound_paths(self):
+        analyzer = self._get_analyzer()
+        analyzer.cur_item = LTContainer([0, 0, 8, 8])
+        line = [("m", 0, 0), ("l", 2, 2)]
+        move = [("m", 3, 3)]
+        for path in (move + line, line + move, move + move):
+            analyzer.paint_path(PDFGraphicState(), True, False, False, path)
+        assert len(analyzer.cur_item) == 2
+        assert all(item.path_id is None for item in analyzer.cur_item)
+
+    def test_compound_path_in_figure(self):
+        path = [("m", 0, 0), ("l", 1, 1), ("m", 2, 2), ("c", 2, 3, 4, 3, 4, 2)]
+        analyzer = self._get_analyzer()
+        analyzer.cur_item = LTContainer([0, 0, 8, 8])
+        analyzer.paint_path(PDFGraphicState(), True, False, False, path)
+        analyzer.begin_figure("form", (0, 0, 8, 8), (1, 0, 0, 1, 0, 0))
+        analyzer.paint_path(PDFGraphicState(), False, True, False, path)
+        analyzer.end_figure("form")
+
+        line, curve, figure = analyzer.cur_item
+        assert isinstance(line, LTLine) and type(curve) is LTCurve
+        assert line.path_id == curve.path_id and line.path_id is not None
+        nested_line, nested_curve = figure
+        assert nested_line.path_id == nested_curve.path_id
+        assert nested_line.path_id not in (None, line.path_id)
+
     def _get_analyzer(self):
         analyzer = PDFLayoutAnalyzer(None)
         analyzer.set_ctm([1, 0, 0, 1, 0, 0])

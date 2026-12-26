@@ -2,6 +2,7 @@ import io
 import logging
 import re
 from collections.abc import Sequence
+from itertools import chain, count, islice
 from typing import (
     BinaryIO,
     ClassVar,
@@ -72,6 +73,8 @@ class PDFLayoutAnalyzer(PDFTextDevice):
         self.pageno = pageno
         self.laparams = laparams
         self._stack: list[LTLayoutContainer] = []
+        self._path_ids = count(1)
+        self._compound_path_id: int | None = None
 
     def begin_page(self, page: PDFPage, ctm: Matrix) -> None:
         (x0, y0, x1, y1) = apply_matrix_rect(ctm, page.mediabox)
@@ -105,6 +108,12 @@ class PDFLayoutAnalyzer(PDFTextDevice):
         )
         self.cur_item.add(item)
 
+    def _add_curve(self, curve: LTCurve) -> None:
+        """Preserve compound path membership for each recognized shape."""
+        if self._compound_path_id is not None:
+            curve.path_id = self._compound_path_id
+        self.cur_item.add(curve)
+
     def paint_path(
         self,
         gstate: PDFGraphicState,
@@ -126,10 +135,20 @@ class PDFLayoutAnalyzer(PDFTextDevice):
             pass
 
         elif shape.count("m") > 1:
-            # recurse if there are multiple m's in this shape
-            for m in re.finditer(r"m[^m]+", shape):
-                subpath = path[m.start(0) : m.end(0)]
-                self.paint_path(gstate, stroke, fill, evenodd, subpath)
+            # An isolated move has no geometry. Look ahead just far enough
+            # to distinguish a compound path from a single drawable subpath.
+            matches = re.finditer(r"m[^m]+", shape)
+            first_two = list(islice(matches, 2))
+            previous = self._compound_path_id
+            self._compound_path_id = (
+                next(self._path_ids) if len(first_two) == 2 else None
+            )
+            try:
+                for m in chain(first_two, matches):
+                    subpath = path[m.start() : m.end()]
+                    self.paint_path(gstate, stroke, fill, evenodd, subpath)
+            finally:
+                self._compound_path_id = previous
 
         else:
             # Although the 'h' command does not not literally provide a
@@ -181,7 +200,7 @@ class PDFLayoutAnalyzer(PDFTextDevice):
                     original_path=transformed_path,
                     dashing_style=gstate.dash,
                 )
-                self.cur_item.add(line)
+                self._add_curve(line)
 
             elif shape in {"mlllh", "mllll"}:
                 (x0, y0), (x1, y1), (x2, y2), (x3, y3), _ = pts
@@ -202,7 +221,7 @@ class PDFLayoutAnalyzer(PDFTextDevice):
                         transformed_path,
                         gstate.dash,
                     )
-                    self.cur_item.add(rect)
+                    self._add_curve(rect)
                 else:
                     curve = LTCurve(
                         gstate.linewidth,
@@ -215,7 +234,7 @@ class PDFLayoutAnalyzer(PDFTextDevice):
                         transformed_path,
                         gstate.dash,
                     )
-                    self.cur_item.add(curve)
+                    self._add_curve(curve)
             else:
                 curve = LTCurve(
                     gstate.linewidth,
@@ -228,7 +247,8 @@ class PDFLayoutAnalyzer(PDFTextDevice):
                     transformed_path,
                     gstate.dash,
                 )
-                self.cur_item.add(curve)
+
+                self._add_curve(curve)
 
     def render_char(
         self,

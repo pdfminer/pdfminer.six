@@ -45,3 +45,11 @@ Or, we could extract the fontname or size of each individual character:
                        if isinstance(character, LTChar):
                            print(character.fontname)
                            print(character.size)
+
+When extracting shapes, two nested rectangles can represent either a single
+shape with a hole or two separate fills. Within a page, group ``LTCurve``
+objects (including ``LTLine`` and ``LTRect``) that share the same non-null
+``path_id``. Each object with ``path_id is None`` stands on its own. For a
+filled group, apply the even-odd rule when ``evenodd`` is true and the
+nonzero winding rule otherwise. Use ``original_path`` for the direction in
+which each contour was drawn.
