@@ -71,6 +71,7 @@ class PDFLayoutAnalyzer(PDFTextDevice):
         PDFTextDevice.__init__(self, rsrcmgr)
         self.pageno = pageno
         self.laparams = laparams
+        self.clip_text = laparams is not None and laparams.clip_text
         self._stack: list[LTLayoutContainer] = []
 
     def begin_page(self, page: PDFPage, ctm: Matrix) -> None:
@@ -260,7 +261,10 @@ class PDFLayoutAnalyzer(PDFTextDevice):
             ncs,
             graphicstate,
         )
-        self.cur_item.add(item)
+        clip = graphicstate.clip
+        if clip is None or clip.overlaps(item.bbox):
+            self.cur_item.add(item)
+        # A clipped glyph still moves the text position.
         return item.adv
 
     def handle_undefined_char(self, font: PDFFont, cid: int) -> str:

@@ -20,6 +20,12 @@ def run(sample_path, options=None):
 
 
 class TestPdf2Txt:
+    def test_clip_text(self):
+        """Text clipping requires an explicit layout option."""
+        assert not pdf2txt.parse_args(["sample.pdf"]).laparams.clip_text
+        assert pdf2txt.parse_args(["--clip-text", "sample.pdf"]).laparams.clip_text
+        assert pdf2txt.parse_args(["-n", "--clip-text", "sample.pdf"]).laparams is None
+
     def test_jo(self):
         run("jo.pdf")
 

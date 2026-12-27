@@ -218,6 +218,12 @@ def create_parser() -> argparse.ArgumentParser:
         help="If layout analysis should be performed on text in figures.",
     )
 
+    la_param_group.add_argument(
+        "--clip-text",
+        action="store_true",
+        help="Exclude text outside clipping paths during layout analysis.",
+    )
+
     output_params = parser.add_argument_group(
         "Output",
         description="Used during output generation.",
@@ -298,6 +304,7 @@ def parse_args(args: list[str] | None) -> argparse.Namespace:
             boxes_flow=parsed_args.boxes_flow,
             detect_vertical=parsed_args.detect_vertical,
             all_texts=parsed_args.all_texts,
+            clip_text=parsed_args.clip_text,
         )
 
     if parsed_args.page_numbers:

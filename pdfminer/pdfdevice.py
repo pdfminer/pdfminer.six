@@ -32,6 +32,9 @@ logger = logging.getLogger(__name__)
 class PDFDevice:
     """Translate the output of PDFPageInterpreter to the output that is needed"""
 
+    # Avoid building clipping geometry for devices that don't use it.
+    clip_text = False
+
     def __init__(self, rsrcmgr: "PDFResourceManager") -> None:
         self.rsrcmgr = rsrcmgr
         self.ctm: Matrix | None = None
