@@ -7,6 +7,7 @@ from typing import Union, cast
 from pdfminer import settings
 from pdfminer.casting import safe_cmyk, safe_float, safe_int, safe_matrix, safe_rgb
 from pdfminer.cmapdb import CMap, CMapBase, CMapDB
+from pdfminer.pdfclip import ClipPath
 from pdfminer.pdfcolor import PREDEFINED_COLORSPACE, PDFColorSpace
 from pdfminer.pdfdevice import PDFDevice, PDFTextSeq
 from pdfminer.pdfexceptions import PDFException, PDFValueError
@@ -137,6 +138,7 @@ Color = Union[
 
 class PDFGraphicState:
     def __init__(self) -> None:
+        self.clip: ClipPath | None = None
         self.linewidth: float = 0
         self.linecap: object | None = None
         self.linejoin: object | None = None
@@ -155,6 +157,7 @@ class PDFGraphicState:
 
     def copy(self) -> "PDFGraphicState":
         obj = PDFGraphicState()
+        obj.clip = self.clip
         obj.linewidth = self.linewidth
         obj.linecap = self.linecap
         obj.linejoin = self.linejoin
@@ -374,6 +377,7 @@ class PDFPageInterpreter:
     def __init__(self, rsrcmgr: PDFResourceManager, device: PDFDevice) -> None:
         self.rsrcmgr = rsrcmgr
         self.device = device
+        self._initial_clip: ClipPath | None = None
         # Track stream IDs currently being executed to detect circular references
         self.stream_ids: set[int] = set()
         # Track stream IDs from parent interpreters in the call stack
@@ -444,6 +448,8 @@ class PDFPageInterpreter:
         self.device.set_ctm(self.ctm)
         self.textstate = PDFTextState()
         self.graphicstate = PDFGraphicState()
+        self.graphicstate.clip = self._initial_clip
+        self._clip_evenodd: bool | None = None
         self.curpath: list[PathSegment] = []
         # argstack: stack for command arguments.
         self.argstack: list[PDFStackT] = []
@@ -666,7 +672,7 @@ class PDFPageInterpreter:
     def do_S(self) -> None:
         """Stroke path"""
         self.device.paint_path(self.graphicstate, True, False, False, self.curpath)
-        self.curpath = []
+        self.do_n()
 
     def do_s(self) -> None:
         """Close and stroke path"""
@@ -676,25 +682,26 @@ class PDFPageInterpreter:
     def do_f(self) -> None:
         """Fill path using nonzero winding number rule"""
         self.device.paint_path(self.graphicstate, False, True, False, self.curpath)
-        self.curpath = []
+        self.do_n()
 
     def do_F(self) -> None:
         """Fill path using nonzero winding number rule (obsolete)"""
+        self.do_f()
 
     def do_f_a(self) -> None:
         """Fill path using even-odd rule"""
         self.device.paint_path(self.graphicstate, False, True, True, self.curpath)
-        self.curpath = []
+        self.do_n()
 
     def do_B(self) -> None:
         """Fill and stroke path using nonzero winding number rule"""
         self.device.paint_path(self.graphicstate, True, True, False, self.curpath)
-        self.curpath = []
+        self.do_n()
 
     def do_B_a(self) -> None:
         """Fill and stroke path using even-odd rule"""
         self.device.paint_path(self.graphicstate, True, True, True, self.curpath)
-        self.curpath = []
+        self.do_n()
 
     def do_b(self) -> None:
         """Close, fill, and stroke path using nonzero winding number rule"""
@@ -708,13 +715,24 @@ class PDFPageInterpreter:
 
     def do_n(self) -> None:
         """End path without filling or stroking"""
+        # W and W* take effect after painting the path that defines the
+        # clip, including when n ends the path without painting it.
+        if self._clip_evenodd is not None:
+            self.graphicstate.clip = ClipPath.intersect(
+                self.graphicstate.clip, self.curpath, self.ctm, self._clip_evenodd
+            )
+            self._clip_evenodd = None
         self.curpath = []
 
     def do_W(self) -> None:
         """Set clipping path using nonzero winding number rule"""
+        if self.device.clip_text:
+            self._clip_evenodd = False
 
     def do_W_a(self) -> None:
         """Set clipping path using even-odd rule"""
+        if self.device.clip_text:
+            self._clip_evenodd = True
 
     def do_CS(self, name: PDFStackT) -> None:
         """Set color space for stroking operations
@@ -1335,13 +1353,33 @@ class PDFPageInterpreter:
             # instead of having their own Resources entry.
             xobjres = xobj.get("Resources")
             resources = dict_value(xobjres) if xobjres else self.resources.copy()
+            ctm = mult_matrix(matrix, self.ctm)
+            if self.device.clip_text:
+                # A form inherits the caller's clip and is further limited
+                # by its own bounding box in form coordinates.
+                x0, y0, x1, y1 = bbox
+                interpreter._initial_clip = ClipPath.intersect(
+                    self.graphicstate.clip,
+                    [
+                        ("m", x0, y0),
+                        ("l", x1, y0),
+                        ("l", x1, y1),
+                        ("l", x0, y1),
+                        ("h",),
+                    ],
+                    ctm,
+                    evenodd=False,
+                )
             self.device.begin_figure(xobjid, bbox, matrix)
             interpreter.render_contents(
                 resources,
                 [xobj],
-                ctm=mult_matrix(matrix, self.ctm),
+                ctm=ctm,
             )
             self.device.end_figure(xobjid)
+            # The form's interpreter shares our device. Subsequent glyphs
+            # must be in the calling context's coordinate system again.
+            self.device.set_ctm(self.ctm)
         elif subtype is LITERAL_IMAGE and "Width" in xobj and "Height" in xobj:
             self.device.begin_figure(xobjid, (0, 0, 1, 1), MATRIX_IDENTITY)
             self.device.render_image(xobjid, xobj)

@@ -57,3 +57,26 @@ Or to convert it to html and use layout analysis:
     >>> with open('samples/simple1.pdf', 'rb') as fin:
     ...     extract_text_to_fp(fin, output_string, laparams=LAParams(),
     ...                        output_type='html', codec=None)
+
+Exclude text outside clipping paths
+-----------------------------------
+
+By default, pdfminer.six extracts text even when the document clips it out of
+view. To apply path clipping during extraction, enable ``clip_text``.
+
+.. doctest::
+
+    >>> from pdfminer.high_level import extract_text
+    >>> from pdfminer.layout import LAParams
+    >>> text = extract_text('samples/simple1.pdf', laparams=LAParams(clip_text=True))
+    >>> 'Hello' in text
+    True
+
+The command-line equivalent is ``pdf2txt.py --clip-text document.pdf``.
+Like other layout options, it is ignored with ``--no-laparams``.
+This option keeps partly visible characters and preserves the positions of
+characters that follow them. It uses character bounding boxes and the PDF
+operators ``W`` and ``W*``. Curves use the bounds of their control points.
+Each path is checked separately, so some hidden text can remain when paths
+overlap only part of a character. Text rendering modes and objects painted
+over text are outside the scope of this option. Do not rely on it for redaction.

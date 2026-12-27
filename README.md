@@ -35,6 +35,7 @@ Features
 * Table of contents extraction.
 * Tagged contents extraction.
 * Automatic layout analysis.
+* Optional text filtering by clipping path (`pdf2txt.py --clip-text`).
 
 How to use
 ----------

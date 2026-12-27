@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - Restore `cmap` and `cmap_clean` targets to `Makefile ([#1256](https://github.com/pdfminer/pdfminer.six/pull/1256))
 
+### Added
+
+- Optionally exclude characters outside PDF clipping paths with `LAParams(clip_text=True)` or `pdf2txt.py --clip-text` ([#414](https://github.com/pdfminer/pdfminer.six/issues/414)).
+
 ### Fixed
 
 - Reproducibility issue when generating cmap `.json.gz` files ([#1242](https://github.com/pdfminer/pdfminer.six/pull/1242))

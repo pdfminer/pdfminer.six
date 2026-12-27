@@ -71,6 +71,9 @@ class LAParams:
         layout analysis
     :param all_texts: If layout analysis should be performed on text in
         figures.
+    :param clip_text: Exclude characters whose bounding boxes fall outside
+        clipping paths. Partly visible characters are kept. The default
+        extracts text regardless of clipping.
     """
 
     def __init__(
@@ -82,6 +85,7 @@ class LAParams:
         boxes_flow: float | None = 0.5,
         detect_vertical: bool = False,
         all_texts: bool = False,
+        clip_text: bool = False,
     ) -> None:
         self.line_overlap = line_overlap
         self.char_margin = char_margin
@@ -90,6 +94,7 @@ class LAParams:
         self.boxes_flow = boxes_flow
         self.detect_vertical = detect_vertical
         self.all_texts = all_texts
+        self.clip_text = clip_text
 
         self._validate()
 
