@@ -1,12 +1,12 @@
 .. _character_properties:
 
-How to extract font names and sizes from PDF's
+How to extract font names, sizes, and colors from PDFs
 ******************************************************
 
 Before you start, make sure you have :ref:`installed pdfminer.six<install>`.
 
-The following code sample shows how to extract font names and sizes for each of the characters. This uses the
-[simple1.pdf](https://raw.githubusercontent.com/pdfminer/pdfminer.six/master/samples/simple1.pdf).
+The following code sample shows how to extract the font name, size, and fill color for each character. This uses the
+`simple1.pdf <https://raw.githubusercontent.com/pdfminer/pdfminer.six/master/samples/simple1.pdf>`_.
 
 .. code-block:: python
 
@@ -19,7 +19,7 @@ The following code sample shows how to extract font names and sizes for each of 
     def show_ltitem_hierarchy(o: Any, depth=0):
         """Show location and text of LTItem and all its descendants"""
         if depth == 0:
-            print('element                        font                  stroking color  text')
+            print('element                        font                  fill color      text')
             print('------------------------------ --------------------- --------------  ----------')
 
         print(
@@ -46,9 +46,9 @@ The following code sample shows how to extract font names and sizes for each of 
         return ''
 
     def get_optional_color(o: Any) -> str:
-        """Font info of LTChar if available, otherwise empty string"""
+        """Non-stroking color of LTChar if available, otherwise empty string."""
         if hasattr(o, 'graphicstate'):
-            return f'{o.graphicstate.scolor}'
+            return f'{o.graphicstate.ncolor}'
         return ''
 
 
@@ -66,98 +66,106 @@ The following code sample shows how to extract font names and sizes for each of 
 
 The output looks like below. Note that it shows the hierarchical structure of the layout elements. The layout algorithm
 groups characters into lines and lines into boxes. And boxes appear on a page. The pages, boxes and lines do not have
-font information because this can change for each character. The stroking color is always `None` in this example, but
-it will contain the color if the PDF does specify colors.
+font information because this can change for each character.
+
+``LTChar.graphicstate.ncolor`` is the non-stroking color used to fill text. Read it with its color space,
+``LTChar.graphicstate.ncs.name``. In ``DeviceGray``, ``0`` means black and ``1`` means white.
+The sample uses the default black fill. In older releases such as ``20231228``,
+``ncolor`` could be ``None`` when the PDF did not specify a fill color.
+
+For text drawn with an outline, ``LTChar.graphicstate.scolor``
+stores the stroking color and ``LTChar.graphicstate.scs.name`` gives its color space.
+Whether a glyph appears on the page also depends on how it is drawn and what is behind it.
 
 .. code-block:: text
 
-    element                        font                  stroking color  text
+    element                        font                  fill color      text
     ------------------------------ --------------------- --------------  ----------
     generator
       LTPage
         LTTextBoxHorizontal                                              Hello
           LTTextLineHorizontal                                           Hello
-            LTChar                 Helvetica 24pt       None             H
-            LTChar                 Helvetica 24pt       None             e
-            LTChar                 Helvetica 24pt       None             l
-            LTChar                 Helvetica 24pt       None             l
-            LTChar                 Helvetica 24pt       None             o
-            LTChar                 Helvetica 24pt       None
+            LTChar                 Helvetica 24pt       0                H
+            LTChar                 Helvetica 24pt       0                e
+            LTChar                 Helvetica 24pt       0                l
+            LTChar                 Helvetica 24pt       0                l
+            LTChar                 Helvetica 24pt       0                o
+            LTChar                 Helvetica 24pt       0
             LTAnno
         LTTextBoxHorizontal                                              World
           LTTextLineHorizontal                                           World
-            LTChar                 Helvetica 24pt       None             W
-            LTChar                 Helvetica 24pt       None             o
-            LTChar                 Helvetica 24pt       None             r
-            LTChar                 Helvetica 24pt       None             l
-            LTChar                 Helvetica 24pt       None             d
+            LTChar                 Helvetica 24pt       0                W
+            LTChar                 Helvetica 24pt       0                o
+            LTChar                 Helvetica 24pt       0                r
+            LTChar                 Helvetica 24pt       0                l
+            LTChar                 Helvetica 24pt       0                d
             LTAnno
         LTTextBoxHorizontal                                              Hello
           LTTextLineHorizontal                                           Hello
-            LTChar                 Helvetica 24pt       None             H
-            LTChar                 Helvetica 24pt       None             e
-            LTChar                 Helvetica 24pt       None             l
-            LTChar                 Helvetica 24pt       None             l
-            LTChar                 Helvetica 24pt       None             o
-            LTChar                 Helvetica 24pt       None
+            LTChar                 Helvetica 24pt       0                H
+            LTChar                 Helvetica 24pt       0                e
+            LTChar                 Helvetica 24pt       0                l
+            LTChar                 Helvetica 24pt       0                l
+            LTChar                 Helvetica 24pt       0                o
+            LTChar                 Helvetica 24pt       0
             LTAnno
         LTTextBoxHorizontal                                              World
           LTTextLineHorizontal                                           World
-            LTChar                 Helvetica 24pt       None             W
-            LTChar                 Helvetica 24pt       None             o
-            LTChar                 Helvetica 24pt       None             r
-            LTChar                 Helvetica 24pt       None             l
-            LTChar                 Helvetica 24pt       None             d
+            LTChar                 Helvetica 24pt       0                W
+            LTChar                 Helvetica 24pt       0                o
+            LTChar                 Helvetica 24pt       0                r
+            LTChar                 Helvetica 24pt       0                l
+            LTChar                 Helvetica 24pt       0                d
             LTAnno
         LTTextBoxHorizontal                                              H e l l o
           LTTextLineHorizontal                                           H e l l o
-            LTChar                 Helvetica 24pt       None             H
+            LTChar                 Helvetica 24pt       0                H
             LTAnno
-            LTChar                 Helvetica 24pt       None             e
+            LTChar                 Helvetica 24pt       0                e
             LTAnno
-            LTChar                 Helvetica 24pt       None             l
+            LTChar                 Helvetica 24pt       0                l
             LTAnno
-            LTChar                 Helvetica 24pt       None             l
+            LTChar                 Helvetica 24pt       0                l
             LTAnno
-            LTChar                 Helvetica 24pt       None             o
+            LTChar                 Helvetica 24pt       0                o
             LTAnno
-            LTChar                 Helvetica 24pt       None
+            LTChar                 Helvetica 24pt       0
             LTAnno
         LTTextBoxHorizontal                                              W o r l d
           LTTextLineHorizontal                                           W o r l d
-            LTChar                 Helvetica 24pt       None             W
+            LTChar                 Helvetica 24pt       0                W
             LTAnno
-            LTChar                 Helvetica 24pt       None             o
+            LTChar                 Helvetica 24pt       0                o
             LTAnno
-            LTChar                 Helvetica 24pt       None             r
+            LTChar                 Helvetica 24pt       0                r
             LTAnno
-            LTChar                 Helvetica 24pt       None             l
+            LTChar                 Helvetica 24pt       0                l
             LTAnno
-            LTChar                 Helvetica 24pt       None             d
+            LTChar                 Helvetica 24pt       0                d
             LTAnno
         LTTextBoxHorizontal                                              H e l l o
           LTTextLineHorizontal                                           H e l l o
-            LTChar                 Helvetica 24pt       None             H
+            LTChar                 Helvetica 24pt       0                H
             LTAnno
-            LTChar                 Helvetica 24pt       None             e
+            LTChar                 Helvetica 24pt       0                e
             LTAnno
-            LTChar                 Helvetica 24pt       None             l
+            LTChar                 Helvetica 24pt       0                l
             LTAnno
-            LTChar                 Helvetica 24pt       None             l
+            LTChar                 Helvetica 24pt       0                l
             LTAnno
-            LTChar                 Helvetica 24pt       None             o
+            LTChar                 Helvetica 24pt       0                o
             LTAnno
-            LTChar                 Helvetica 24pt       None
+            LTChar                 Helvetica 24pt       0
             LTAnno
         LTTextBoxHorizontal                                              W o r l d
           LTTextLineHorizontal                                           W o r l d
-            LTChar                 Helvetica 24pt       None             W
+            LTChar                 Helvetica 24pt       0                W
             LTAnno
-            LTChar                 Helvetica 24pt       None             o
+            LTChar                 Helvetica 24pt       0                o
             LTAnno
-            LTChar                 Helvetica 24pt       None             r
+            LTChar                 Helvetica 24pt       0                r
             LTAnno
-            LTChar                 Helvetica 24pt       None             l
+            LTChar                 Helvetica 24pt       0                l
             LTAnno
-            LTChar                 Helvetica 24pt       None             d
+            LTChar                 Helvetica 24pt       0                d
             LTAnno
