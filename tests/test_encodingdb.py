@@ -180,6 +180,15 @@ def test_name2unicode_overflow_error():
         name2unicode("226215240241240240240240")
 
 
+@pytest.mark.parametrize(
+    "invalid_name",
+    ["uni0041ZZZZ", "u0041ZZ", "uni0041u", "u0041u", "u110000"],
+)
+def test_name2unicode_invalid_uni_and_u_names_raise_key_error(invalid_name):
+    with pytest.raises(KeyError):
+        name2unicode(invalid_name)
+
+
 def test_get_encoding_with_invalid_differences():
     """Invalid differences should be silently ignored
 
