@@ -4,6 +4,7 @@ import re
 import struct
 from collections.abc import Callable, Iterable, Iterator, KeysView, Sequence
 from hashlib import md5, sha256, sha384, sha512
+from os import SEEK_END
 from typing import (
     Any,
     ClassVar,
@@ -35,8 +36,8 @@ from pdfminer.pdftypes import (
     stream_value,
     uint_value,
 )
-from pdfminer.psexceptions import PSEOF
-from pdfminer.psparser import KWD, LIT, literal_name
+from pdfminer.psexceptions import PSEOF, PSException
+from pdfminer.psparser import KEYWORD_DICT_BEGIN, KWD, LIT, literal_name
 from pdfminer.utils import (
     choplist,
     decode_text,
@@ -745,6 +746,59 @@ class PDFDocument:
             raise PDFSyntaxError("No /Root object! - Is this really a PDF?")
         if self.catalog.get("Type") is not LITERAL_CATALOG and settings.STRICT:
             raise PDFSyntaxError("Catalog not found!")
+
+    @property
+    def is_linearized(self) -> bool:
+        """Report whether the first PDF object declares current linearization.
+
+        A linearization dictionary must be in the first 1024 bytes. Its /L
+        entry must match the file length, since a later update can make the
+        original linearization information stale.
+        """
+        assert self._parser is not None
+        fp = self._parser.fp
+        position = fp.tell()
+        try:
+            fp.seek(0)
+            prefix = fp.read(1024)
+            length = fp.seek(0, SEEK_END)
+        finally:
+            fp.seek(position)
+
+        if not prefix.startswith(b"%PDF-"):
+            return False
+
+        parser = PDFStreamParser(prefix)
+        try:
+            _, objid = parser.nexttoken()
+            _, generation = parser.nexttoken()
+            _, keyword = parser.nexttoken()
+            if (
+                type(objid) is not int
+                or type(generation) is not int
+                or keyword is not self.KEYWORD_OBJ
+            ):
+                return False
+
+            dictionary_pos, token = parser.nexttoken()
+            if token is not KEYWORD_DICT_BEGIN:
+                return False
+            parser.seek(dictionary_pos)
+            _, params = parser.nextobject()
+            _, endobj = parser.nexttoken()
+        except (PSException, ValueError):
+            return False
+
+        if not isinstance(params, dict) or endobj is not parser.KEYWORD_ENDOBJ:
+            return False
+        version = params.get("Linearized")
+        declared_length = params.get("L")
+        return (
+            (type(version) is int or type(version) is float)
+            and version > 0
+            and type(declared_length) is int
+            and declared_length == length
+        )
 
     KEYWORD_OBJ = KWD(b"obj")
 

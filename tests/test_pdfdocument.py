@@ -1,4 +1,5 @@
 import itertools
+from io import BytesIO
 
 import pytest
 
@@ -11,6 +12,33 @@ from tests.helpers import absolute_sample_path
 
 
 class TestPdfDocument:
+    @pytest.mark.parametrize(
+        ("version", "length_delta", "leading_obj", "expected"),
+        [
+            (b"1", 0, b"", True),
+            (b"1.0", 0, b"", True),
+            (b"1", -1, b"", False),
+            (b"true", 0, b"", False),
+            (b"1", 0, b"3 0 obj 0 endobj\n", False),
+            (b"1", 0, b"%" + b"x" * 1024 + b"\n", False),
+        ],
+    )
+    def test_is_linearized(self, version, length_delta, leading_obj, expected):
+        pdf = (
+            b"%PDF-1.5\n"
+            + leading_obj
+            + b"1 0 obj << /Linearized "
+            + version
+            + b" /L LENGTH >> endobj\n"
+            b"2 0 obj << /Type /Catalog >> endobj\n"
+            b"trailer << /Root 2 0 R >>\n%%EOF\n"
+        )
+        fp = BytesIO(pdf.replace(b"LENGTH", b"%06d" % (len(pdf) + length_delta)))
+        doc = PDFDocument(PDFParser(fp))
+        position = fp.tell()
+        assert doc.is_linearized is expected
+        assert fp.tell() == position
+
     def test_get_zero_objid_raises_pdfobjectnotfound(self):
         with open(absolute_sample_path("simple1.pdf"), "rb") as in_file:
             parser = PDFParser(in_file)
@@ -26,6 +54,7 @@ class TestPdfDocument:
         with open(path, "rb") as fp:
             parser = PDFParser(fp)
             doc = PDFDocument(parser)
+            assert not doc.is_linearized
             assert doc.info == [{"Producer": b"European Patent Office"}]
 
     def test_page_labels(self):
