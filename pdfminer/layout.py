@@ -71,6 +71,9 @@ class LAParams:
         layout analysis
     :param all_texts: If layout analysis should be performed on text in
         figures.
+    :param sort_horizontal_chars: Order characters within each horizontal
+        line from left to right before inferring spaces. By default, keep
+        the order in which the PDF draws the characters.
     """
 
     def __init__(
@@ -82,6 +85,7 @@ class LAParams:
         boxes_flow: float | None = 0.5,
         detect_vertical: bool = False,
         all_texts: bool = False,
+        sort_horizontal_chars: bool = False,
     ) -> None:
         self.line_overlap = line_overlap
         self.char_margin = char_margin
@@ -90,6 +94,7 @@ class LAParams:
         self.boxes_flow = boxes_flow
         self.detect_vertical = detect_vertical
         self.all_texts = all_texts
+        self.sort_horizontal_chars = sort_horizontal_chars
 
         self._validate()
 
@@ -500,6 +505,17 @@ class LTTextLineHorizontal(LTTextLine):
         LTTextLine.__init__(self, word_margin)
         self._x1: float = +INF
 
+    @classmethod
+    def _from_unsorted(
+        cls, chars: list[LTComponent], word_margin: float
+    ) -> "LTTextLineHorizontal":
+        """Order the glyphs before add() infers spaces between neighbors."""
+        chars.sort(key=lambda char: char.x0)
+        line = cls(word_margin)
+        for char in chars:
+            line.add(char)
+        return line
+
     # Incompatible override: we take an LTComponent (with bounding box), but
     # LTContainer only considers LTItem (no bounding box).
     def add(self, obj: LTComponent) -> None:  # type: ignore[override]
@@ -707,6 +723,7 @@ class LTLayoutContainer(LTContainer[LTComponent]):
     ) -> Iterator[LTTextLine]:
         obj0 = None
         line: LTTextLine | None = None
+        pending: list[LTComponent] | None = None
         for obj1 in objs:
             if obj0 is not None:
                 # halign: obj0 and obj1 is horizontally aligned.
@@ -750,7 +767,15 @@ class LTLayoutContainer(LTContainer[LTComponent]):
                     < max(obj0.height, obj1.height) * laparams.char_margin
                 )
 
-                if (halign and isinstance(line, LTTextLineHorizontal)) or (
+                if pending is not None:
+                    if halign:
+                        pending.append(obj1)
+                    else:
+                        yield LTTextLineHorizontal._from_unsorted(
+                            pending, laparams.word_margin
+                        )
+                        pending = None
+                elif (halign and isinstance(line, LTTextLineHorizontal)) or (
                     valign and isinstance(line, LTTextLineVertical)
                 ):
                     line.add(obj1)
@@ -762,15 +787,21 @@ class LTLayoutContainer(LTContainer[LTComponent]):
                     line.add(obj0)
                     line.add(obj1)
                 elif halign and not valign:
-                    line = LTTextLineHorizontal(laparams.word_margin)
-                    line.add(obj0)
-                    line.add(obj1)
+                    if laparams.sort_horizontal_chars:
+                        pending = [obj0, obj1]
+                    else:
+                        line = LTTextLineHorizontal(laparams.word_margin)
+                        line.add(obj0)
+                        line.add(obj1)
                 else:
                     line = LTTextLineHorizontal(laparams.word_margin)
                     line.add(obj0)
                     yield line
                     line = None
             obj0 = obj1
+        if pending is not None:
+            yield LTTextLineHorizontal._from_unsorted(pending, laparams.word_margin)
+            return
         if line is None:
             line = LTTextLineHorizontal(laparams.word_margin)
             assert obj0 is not None

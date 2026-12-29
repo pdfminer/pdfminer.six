@@ -66,6 +66,14 @@ the bounding boxes of the characters. The `char_margin` is relative to the
 maximum width of either one of the bounding boxes, and the `line_overlap` is
 relative to the minimum height of either one of the bounding boxes.
 
+By default, each line keeps the order in which the PDF draws its characters.
+For example, a PDF can draw the characters of ``12.4`` in the order ``4.12``.
+For upright left-to-right text, use ``LAParams(sort_horizontal_chars=True)``
+to order characters within each horizontal line by their left edge before
+inserting spaces. This does not change line membership or the order of
+characters in vertical lines. Leave it disabled for rotated, right-to-left
+or mixed-direction text.
+
 Spaces need to be inserted between characters because the PDF format has no
 notion of the space character. A space is inserted if the characters are
 further apart than the `word_margin` (W in the figure). The `word_margin` is
