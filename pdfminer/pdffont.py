@@ -32,6 +32,7 @@ from pdfminer.pdftypes import (
     num_value,
     resolve1,
     resolve_all,
+    str_value,
     stream_value,
 )
 from pdfminer.psexceptions import PSEOF
@@ -1115,12 +1116,8 @@ class PDFCIDFont(PDFFont):
                 raise PDFFontError("BaseFont is missing") from None
             self.basefont = "unknown"
         self.cidsysteminfo = dict_value(spec.get("CIDSystemInfo", {}))
-        cid_registry = resolve1(self.cidsysteminfo.get("Registry", b"unknown")).decode(
-            "latin1",
-        )
-        cid_ordering = resolve1(self.cidsysteminfo.get("Ordering", b"unknown")).decode(
-            "latin1",
-        )
+        cid_registry = self.get_cidsysteminfo_name("Registry")
+        cid_ordering = self.get_cidsysteminfo_name("Ordering")
         self.cidcoding = f"{cid_registry.strip()}-{cid_ordering.strip()}"
         self.cmap: CMapBase = self.get_cmap_from_spec(spec, strict)
 
@@ -1178,6 +1175,10 @@ class PDFCIDFont(PDFFont):
             widths = get_widths(list_value(spec.get("W", [])))
             default_width = spec.get("DW", 1000)
         PDFFont.__init__(self, descriptor, widths, default_width=default_width)
+
+    def get_cidsysteminfo_name(self, key: str) -> str:
+        name = str_value(self.cidsysteminfo.get(key, b"unknown"))
+        return (name or b"unknown").decode("latin1")
 
     def get_cmap_from_spec(self, spec: Mapping[str, Any], strict: bool) -> CMapBase:
         """Get cmap from font specification
