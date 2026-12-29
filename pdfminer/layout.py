@@ -823,24 +823,39 @@ class LTLayoutContainer(LTContainer[LTComponent]):
         grouped, the resulting group is considered as a new object, and its
         distances to other objects & groups are added to the process queue.
 
-        For performance reason, pair-wise distances and object pair info are
-        maintained in a heap of (idx, dist, id(obj1), id(obj2), obj1, obj2)
-        tuples. It ensures quick access to the smallest element. Note that
-        since comparison operators, e.g., __lt__, are disabled for
-        LTComponent, id(obj) has to appear before obj in element tuples.
+        Every pair belongs to its newer object, or for two textboxes to the one
+        that comes first in `boxes`. For performance reasons the heap holds only
+        the closest remaining pair of each object, as (skip_isany, dist, seq1,
+        seq2) tuples, and the next pair of an object is looked up when that one
+        is used up. Pairs of merged objects are therefore mostly never queued.
+
+        Sequence numbers count the textboxes in input order and then the groups
+        in creation order. They break ties in distance the same way on every
+        run, which memory addresses, id(obj), would not.
 
         :param laparams: LAParams object.
         :param boxes: All textbox objects to be grouped.
         :return: a list that has only one element, the final top level group.
         """
         ElementT = Union[LTTextBox, LTTextGroup]
+        # x0, y0, x1, y1, area, sequence number, object
+        RecordT = tuple[float, float, float, float, float, int, ElementT]
         plane: Plane[ElementT] = Plane(self.bbox)
+        plane.extend(boxes)
+        n_boxes = len(boxes)
+        # Objects that are not merged yet, by sequence number
+        live: dict[int, RecordT] = {
+            i: (b.x0, b.y0, b.x1, b.y1, b.width * b.height, i, b)
+            for i, b in enumerate(boxes)
+        }
 
-        def dist(obj1: LTComponent, obj2: LTComponent) -> float:
-            """A distance function between two TextBoxes.
+        def pairs(
+            record: RecordT, others: Iterable[RecordT]
+        ) -> Iterator[tuple[float, int]]:
+            """Distance from one object to each of the others, and their number.
 
             Consider the bounding rectangle for obj1 and obj2.
-            Return its area less the areas of obj1 and obj2,
+            The distance is its area less the areas of obj1 and obj2,
             shown as 'www' below. This value may be negative.
                     +------+..........+ (x1, y1)
                     | obj1 |wwwwwwwwww:
@@ -848,59 +863,98 @@ class LTLayoutContainer(LTContainer[LTComponent]):
                     :wwwwwwwwww| obj2 |
             (x0, y0) +..........+------+
             """
-            x0 = min(obj1.x0, obj2.x0)
-            y0 = min(obj1.y0, obj2.y0)
-            x1 = max(obj1.x1, obj2.x1)
-            y1 = max(obj1.y1, obj2.y1)
+            ax0, ay0, ax1, ay1, area1, _, _ = record
+            # Inlined, because calling min() and max() is slower here
             return (
-                (x1 - x0) * (y1 - y0)
-                - obj1.width * obj1.height
-                - obj2.width * obj2.height
+                (
+                    ((ax1 if ax1 >= bx1 else bx1) - (ax0 if ax0 <= bx0 else bx0))
+                    * ((ay1 if ay1 >= by1 else by1) - (ay0 if ay0 <= by0 else by0))
+                    - area1
+                    - area2,
+                    seq2,
+                )
+                for bx0, by0, bx1, by1, area2, seq2, _ in others
             )
 
-        def isany(obj1: ElementT, obj2: ElementT) -> set[ElementT]:
+        def isany(record1: RecordT, record2: RecordT) -> bool:
             """Check if there's any other object between obj1 and obj2."""
-            x0 = min(obj1.x0, obj2.x0)
-            y0 = min(obj1.y0, obj2.y0)
-            x1 = max(obj1.x1, obj2.x1)
-            y1 = max(obj1.y1, obj2.y1)
-            objs = set(plane.find((x0, y0, x1, y1)))
-            return objs.difference((obj1, obj2))
+            ax0, ay0, ax1, ay1, _, _, obj1 = record1
+            bx0, by0, bx1, by1, _, _, obj2 = record2
+            bbox = (min(ax0, bx0), min(ay0, by0), max(ax1, bx1), max(ay1, by1))
+            return any(obj is not obj1 and obj is not obj2 for obj in plane.find(bbox))
 
-        dists: list[tuple[bool, float, int, int, ElementT, ElementT]] = []
-        for i in range(len(boxes)):
-            box1 = boxes[i]
-            for j in range(i + 1, len(boxes)):
-                box2 = boxes[j]
-                dists.append((False, dist(box1, box2), id(box1), id(box2), box1, box2))
-        heapq.heapify(dists)
+        heap: list[tuple[bool, float, int, int]] = []
+        records = list(live.values())
+        for i in range(n_boxes - 1):
+            d, seq2 = min(pairs(records[i], records[i + 1 :]))
+            heap.append((False, d, i, seq2))
+        heapq.heapify(heap)
 
-        plane.extend(boxes)
-        done = set()
-        while len(dists) > 0:
-            (skip_isany, d, id1, id2, obj1, obj2) = heapq.heappop(dists)
+        # The pairs of an object that are still to be used, furthest first.
+        # Only filled for objects whose closest pair could not be merged.
+        remaining: dict[int, list[tuple[float, int]]] = {}
+
+        def push_next(seq1: int, used: tuple[float, int]) -> None:
+            """Queue the closest pair of an object that comes after `used`."""
+            if seq1 not in remaining:
+                others = (
+                    record
+                    for seq, record in live.items()
+                    if (seq1 < seq < n_boxes if seq1 < n_boxes else seq < seq1)
+                )
+                remaining[seq1] = sorted(
+                    (pair for pair in pairs(live[seq1], others) if pair > used),
+                    reverse=True,
+                )
+            candidates = remaining[seq1]
+            while candidates:
+                d, seq2 = candidates.pop()
+                if seq2 in live:
+                    heapq.heappush(heap, (False, d, seq1, seq2))
+                    break
+
+        next_seq = n_boxes
+        while heap:
+            (skip_isany, d, seq1, seq2) = heapq.heappop(heap)
             # Skip objects that are already merged
-            if (id1 not in done) and (id2 not in done):
-                if not skip_isany and isany(obj1, obj2):
-                    heapq.heappush(dists, (True, d, id1, id2, obj1, obj2))
-                    continue
-                if isinstance(obj1, (LTTextBoxVertical, LTTextGroupTBRL)) or isinstance(
-                    obj2,
-                    (LTTextBoxVertical, LTTextGroupTBRL),
-                ):
-                    group: LTTextGroup = LTTextGroupTBRL([obj1, obj2])
-                else:
-                    group = LTTextGroupLRTB([obj1, obj2])
-                plane.remove(obj1)
-                plane.remove(obj2)
-                done.update([id1, id2])
-
-                for other in plane:
-                    heapq.heappush(
-                        dists,
-                        (False, dist(group, other), id(group), id(other), group, other),
-                    )
-                plane.add(group)
+            if seq1 not in live:
+                continue
+            if seq2 not in live:
+                if not skip_isany:
+                    push_next(seq1, (d, seq2))
+                continue
+            if not skip_isany and isany(live[seq1], live[seq2]):
+                heapq.heappush(heap, (True, d, seq1, seq2))
+                push_next(seq1, (d, seq2))
+                continue
+            obj1 = live.pop(seq1)[-1]
+            obj2 = live.pop(seq2)[-1]
+            remaining.pop(seq1, None)
+            remaining.pop(seq2, None)
+            if isinstance(obj1, (LTTextBoxVertical, LTTextGroupTBRL)) or isinstance(
+                obj2,
+                (LTTextBoxVertical, LTTextGroupTBRL),
+            ):
+                group: LTTextGroup = LTTextGroupTBRL([obj1, obj2])
+            else:
+                group = LTTextGroupLRTB([obj1, obj2])
+            plane.remove(obj1)
+            plane.remove(obj2)
+            new: RecordT = (
+                group.x0,
+                group.y0,
+                group.x1,
+                group.y1,
+                group.width * group.height,
+                next_seq,
+                group,
+            )
+            if live:
+                d, seq2 = min(pairs(new, live.values()))
+                heapq.heappush(heap, (False, d, next_seq, seq2))
+            live[next_seq] = new
+            next_seq += 1
+            plane.add(group)
         # By now only groups are in the plane
         return [cast(LTTextGroup, g) for g in plane]
 

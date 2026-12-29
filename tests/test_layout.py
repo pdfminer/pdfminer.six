@@ -1,3 +1,4 @@
+import random
 import unittest
 
 from pdfminer.high_level import extract_pages
@@ -6,6 +7,7 @@ from pdfminer.layout import (
     LTLayoutContainer,
     LTTextBoxHorizontal,
     LTTextBoxVertical,
+    LTTextGroup,
     LTTextLineHorizontal,
     LTTextLineVertical,
 )
@@ -30,6 +32,85 @@ class TestGroupTextLines(unittest.TestCase):
         textboxes = list(layout.group_textlines(laparams, lines))
 
         self.assertEqual(len(textboxes), 2)
+
+
+class TestGroupTextBoxes(unittest.TestCase):
+    @staticmethod
+    def _boxes(positions):
+        boxes = []
+        for x, y, width, height in positions:
+            box = LTTextBoxHorizontal()
+            box.set_bbox((x, y, x + width, y + height))
+            boxes.append(box)
+        return boxes
+
+    @classmethod
+    def _nested(cls, obj, boxes):
+        """The groups as nested tuples of box numbers"""
+        if isinstance(obj, LTTextGroup):
+            return tuple(cls._nested(child, boxes) for child in obj)
+        return next(i for i, box in enumerate(boxes) if box is obj)
+
+    @staticmethod
+    def _group_by_trying_all_pairs(boxes):
+        """The same grouping, by looking at every remaining pair in every step"""
+        # Bounding box and nested box numbers by sequence number. New groups get
+        # the next number, and come first in their pairs with older objects.
+        live = {i: (box.bbox, i) for i, box in enumerate(boxes)}
+        blocked = set()
+
+        def outline(pair):
+            (ax0, ay0, ax1, ay1), (bx0, by0, bx1, by1) = (live[i][0] for i in pair)
+            return min(ax0, bx0), min(ay0, by0), max(ax1, bx1), max(ay1, by1)
+
+        def area(bbox):
+            x0, y0, x1, y1 = bbox
+            return (x1 - x0) * (y1 - y0)
+
+        def rank(pair):
+            distance = area(outline(pair)) - sum(area(live[i][0]) for i in pair)
+            return pair in blocked, distance, pair
+
+        for next_seq in range(len(boxes), 2 * len(boxes) - 1):
+            pairs = [
+                (j, i) if j >= len(boxes) else (i, j)
+                for i in live
+                for j in live
+                if i < j
+            ]
+            while True:
+                pair = min(pairs, key=rank)
+                x0, y0, x1, y1 = bbox = outline(pair)
+                between = any(
+                    seq not in pair and ox0 < x1 and x0 < ox1 and oy0 < y1 and y0 < oy1
+                    for seq, ((ox0, oy0, ox1, oy1), _) in live.items()
+                )
+                if pair in blocked or not between:
+                    break
+                blocked.add(pair)
+            live[next_seq] = (bbox, tuple(live.pop(i)[1] for i in pair))
+        [(_, nested)] = live.values()
+        return nested
+
+    def test_same_groups_as_trying_all_pairs(self):
+        rng = random.Random(1)
+        layout = LTLayoutContainer((0, 0, 200, 200))
+        for n_boxes in range(2, 16):
+            for step in (1, 20):  # 20 gives many equal distances and overlaps
+                positions = [
+                    (
+                        rng.randrange(0, 160, step),
+                        rng.randrange(0, 160, step),
+                        rng.randrange(step, 41, step),
+                        rng.randrange(step, 41, step),
+                    )
+                    for _ in range(n_boxes)
+                ]
+                boxes = self._boxes(positions)
+                [group] = layout.group_textboxes(LAParams(), boxes)
+                self.assertEqual(
+                    self._nested(group, boxes), self._group_by_trying_all_pairs(boxes)
+                )
 
 
 class TestFindNeigbors(unittest.TestCase):
