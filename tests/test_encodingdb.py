@@ -197,3 +197,14 @@ def test_winansi_duplicate_codes():
     winansi = EncodingDB.get_encoding("WinAnsiEncoding")
     assert winansi[0o255] == "-"
     assert winansi[0o240] == " "
+
+
+def test_winansi_unused_codes_are_bullets():
+    """WinAnsiEncoding maps its unused codes above 0o40 to bullet
+
+    ISO 32000-1:2008, Annex D, note 3.
+    """
+    winansi = EncodingDB.get_encoding("WinAnsiEncoding")
+    assert all(code in winansi for code in range(0o41, 0o400))
+    for code in (0o177, 0o201, 0o215, 0o217, 0o220, 0o235):
+        assert winansi[code] == "\u2022"
