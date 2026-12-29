@@ -1,8 +1,10 @@
 import unittest
 
-from pdfminer.high_level import extract_pages
+from pdfminer.high_level import extract_pages, extract_text
 from pdfminer.layout import (
     LAParams,
+    LTChar,
+    LTComponent,
     LTLayoutContainer,
     LTTextBoxHorizontal,
     LTTextBoxVertical,
@@ -11,6 +13,43 @@ from pdfminer.layout import (
 )
 from pdfminer.utils import Plane
 from tests.helpers import absolute_sample_path
+
+
+def test_sort_horizontal_chars():
+    """Issue #1138: glyphs painted out of order can change a decimal value."""
+    path = absolute_sample_path("contrib/issue-1138.pdf")
+    assert extract_text(path).strip() == "4.12\n1 32 4"
+
+    laparams = LAParams(sort_horizontal_chars=True)
+    assert extract_text(path, laparams=laparams).strip() == "12.4\n123 4"
+    no_spaces = LAParams(sort_horizontal_chars=True, word_margin=0)
+    assert extract_text(path, laparams=no_spaces).strip() == "12.4\n1234"
+
+    (box,) = next(extract_pages(path, laparams=laparams))
+    assert isinstance(box, LTTextBoxHorizontal)
+    assert box.get_text() == "12.4\n123 4\n"
+    first, _ = box
+    assert "".join(c.get_text() for c in first if isinstance(c, LTChar)) == "12.4"
+
+
+def test_sort_horizontal_chars_preserves_ties_and_line_boundaries():
+    """Only the horizontal run changes order, including at a direction switch."""
+    layout = LTLayoutContainer((0, 0, 100, 100))
+    params = LAParams(sort_horizontal_chars=True, detect_vertical=True)
+    right = LTComponent((10, 80, 20, 90))
+    left = LTComponent((0, 80, 10, 90))
+    overlay = LTComponent((0, 80, 10, 90))
+    top = LTComponent((51, 60, 61, 70))
+    bottom = LTComponent((50, 50, 60, 60))
+    last = LTComponent((80, 10, 90, 20))
+
+    horizontal, vertical, single = layout.group_objects(
+        params, [right, left, overlay, top, bottom, last]
+    )
+    assert list(horizontal) == [left, overlay, right]
+    assert isinstance(vertical, LTTextLineVertical)
+    assert list(vertical) == [top, bottom]
+    assert list(single) == [last]
 
 
 class TestGroupTextLines(unittest.TestCase):
