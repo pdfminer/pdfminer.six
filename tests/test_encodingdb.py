@@ -202,7 +202,7 @@ def test_winansi_duplicate_codes():
 def test_winansi_unused_codes_are_bullets():
     """WinAnsiEncoding maps its unused codes above 0o40 to bullet
 
-    ISO 32000-1:2008, Annex D, note 3.
+    ISO 32000-2:2020, Annex D.2, list item 3 after Table D.2.
     """
     winansi = EncodingDB.get_encoding("WinAnsiEncoding")
     assert all(code in winansi for code in range(0o41, 0o400))
