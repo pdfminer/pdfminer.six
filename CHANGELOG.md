@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- Speed up text extraction from pages with many vector graphics by skipping the path operators if the device ignores paths ([#XXXX](https://github.com/pdfminer/pdfminer.six/pull/XXXX))
+- Speed up text extraction from pages with many vector graphics by skipping the path operators if the device ignores paths ([#1394](https://github.com/pdfminer/pdfminer.six/pull/1394))
 
 ### Fixed
 
