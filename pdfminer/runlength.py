@@ -5,6 +5,10 @@
 #  * public domain *
 #
 
+from itertools import islice
+
+from pdfminer.pdfexceptions import PDFEOFError
+
 
 def rldecode(data: bytes) -> bytes:
     """RunLength decoder (Adobe version) implementation based on PDF Reference
@@ -28,9 +32,14 @@ def rldecode(data: bytes) -> bytes:
             break
 
         if 0 <= length < 128:
-            decoded_array.extend(next(data_iter) for _ in range(length + 1))
+            literal = bytes(islice(data_iter, length + 1))
+            if len(literal) != length + 1:
+                raise PDFEOFError("Truncated literal run in RunLength data")
+            decoded_array.extend(literal)
 
         if length > 128:
-            run = [next(data_iter)] * (257 - length)
-            decoded_array.extend(run)
+            byte = next(data_iter, None)
+            if byte is None:
+                raise PDFEOFError("Truncated repeat run in RunLength data")
+            decoded_array.extend([byte] * (257 - length))
     return bytes(decoded_array)
