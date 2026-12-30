@@ -2,9 +2,12 @@
 
 import binascii
 
+import pytest
+
 from pdfminer.arcfour import Arcfour
 from pdfminer.ascii85 import ascii85decode, asciihexdecode
 from pdfminer.lzw import lzwdecode
+from pdfminer.pdfexceptions import PDFEOFError, PDFValueError
 from pdfminer.runlength import rldecode
 from pdfminer.utils import unpad_aes
 
@@ -50,6 +53,15 @@ class TestAscii85:
         assert asciihexdecode(b"61 62 2e6364   657>") == b"ab.cdep"
         assert asciihexdecode(b"7>") == b"p"
 
+    def test_ascii85decode_invalid(self):
+        with pytest.raises(PDFValueError):
+            ascii85decode(b"uuuuu")
+
+    @pytest.mark.parametrize("data", [b"zz>", b"abc"])
+    def test_asciihexdecode_invalid(self, data):
+        with pytest.raises(PDFValueError):
+            asciihexdecode(data)
+
 
 class TestArcfour:
     def test(self):
@@ -68,10 +80,19 @@ class TestLzw:
             == b"\x2d\x2d\x2d\x2d\x2d\x41\x2d\x2d\x2d\x42"
         )
 
+    @pytest.mark.parametrize("data", [b"\x20\x80", b"\x80\x40\x80"])
+    def test_lzwdecode_invalid_first_code(self, data):
+        assert lzwdecode(data) == b""
+
 
 class TestRunlength:
     def test_rldecode(self):
         assert rldecode(b"\x05123456\xfa7\x04abcde\x80junk") == b"1234567777777abcde"
+
+    @pytest.mark.parametrize("data", [b"\x05ab", b"\xfa"])
+    def test_rldecode_truncated(self, data):
+        with pytest.raises(PDFEOFError):
+            rldecode(data)
 
 
 class TestAES:
