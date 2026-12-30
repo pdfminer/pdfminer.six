@@ -361,6 +361,29 @@ class PDFContentParser(PSStackParser[Union[PSKeyword, PDFStream]]):
             self.push((pos, token))
 
 
+# One or more path operators, each with exactly the operands it takes.
+_NUMBER = r"(?:[-+]?(?:\d+(?:\.\d*)?|\.\d+)\s+)"
+PATH_OPERATORS = re.compile(
+    rf"(?:\s*(?:{_NUMBER}{{2}}[ml]|{_NUMBER}{{4}}(?:re|[vy])|{_NUMBER}{{6}}c"
+    r"|[fBbW]\*?|[FSshn])(?=\s))+".encode()
+)
+
+
+class PathSkippingContentParser(PDFContentParser):
+    """A content parser that skips path operators, instead of parsing every token.
+
+    It only looks for them where a new token starts, so never inside a string, a
+    comment or an inline image. Anything else, like an operator with a missing operand
+    or one that is split over two buffers, is parsed as usual.
+    """
+
+    def _parse_main(self, s: bytes, i: int) -> int:
+        # Not inside an array or a dictionary
+        if not self.context and (m := PATH_OPERATORS.match(s, i)):
+            return m.end()
+        return super()._parse_main(s, i)
+
+
 # Types that may appear on the PDF argument stack.
 PDFStackT = PSStackType[PDFStream]
 
@@ -1385,6 +1408,18 @@ class PDFPageInterpreter:
         self.init_state(ctm)
         self.execute(list_value(streams))
 
+    def _ignores_paths(self) -> bool:
+        """Whether nobody uses the paths, so that their operators can be skipped.
+
+        So the device has the empty `paint_path` of `PDFDevice`, and none of the methods
+        for the path operators is overridden.
+        """
+        paint_path = getattr(self.device, "paint_path", None)
+        return getattr(paint_path, "__func__", None) is EMPTY_PAINT_PATH and all(
+            getattr(getattr(self, name), "__func__", None) is method
+            for name, method in PATH_METHODS.items()
+        )
+
     def execute(self, streams: Sequence[object]) -> None:
         # Detect and prevent circular references in content streams
         # (including Form XObjects).
@@ -1411,7 +1446,10 @@ class PDFPageInterpreter:
                 valid_streams.append(stream)
                 self.stream_ids.add(stream.objid)
         try:
-            parser = PDFContentParser(valid_streams)
+            if self._ignores_paths():
+                parser: PDFContentParser = PathSkippingContentParser(valid_streams)
+            else:
+                parser = PDFContentParser(valid_streams)
         except PSEOF:
             # empty page
             return
@@ -1446,3 +1484,15 @@ class PDFPageInterpreter:
                     raise PDFInterpreterError(error_msg)
             else:
                 self.push(obj)
+
+
+# The original methods, to see if they are overridden
+EMPTY_PAINT_PATH = PDFDevice.paint_path
+PATH_METHODS = {
+    name: getattr(PDFPageInterpreter, name)
+    for name in (
+        *("do_m", "do_l", "do_c", "do_v", "do_y", "do_re", "do_h"),
+        *("do_S", "do_s", "do_f", "do_F", "do_f_a", "do_B", "do_B_a"),
+        *("do_b", "do_b_a", "do_n", "do_W", "do_W_a"),
+    )
+}

@@ -369,15 +369,8 @@ class TextConverter(PDFConverter[AnyIO]):
         if self.imagewriter is not None:
             PDFConverter.render_image(self, name, stream)
 
-    def paint_path(
-        self,
-        gstate: PDFGraphicState,
-        stroke: bool,
-        fill: bool,
-        evenodd: bool,
-        path: Sequence[PathSegment],
-    ) -> None:
-        pass
+    # `PDFPageInterpreter` skips the path operators if this method is not overridden.
+    paint_path = PDFTextDevice.paint_path  # type: ignore[assignment]
 
 
 class HTMLConverter(PDFConverter[AnyIO]):
