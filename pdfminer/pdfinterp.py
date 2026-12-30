@@ -1299,7 +1299,7 @@ class PDFPageInterpreter:
         """
         self.do_Tw(aw)
         self.do_Tc(ac)
-        self.do_TJ([s])
+        self.do__q(s)
 
     def do_BI(self) -> None:
         """Begin inline image object"""
