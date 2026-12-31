@@ -1,5 +1,7 @@
 import filecmp
 import os
+from contextlib import redirect_stdout
+from io import BytesIO, StringIO, TextIOWrapper
 from shutil import rmtree
 from tempfile import mkdtemp
 
@@ -31,6 +33,21 @@ class TestPdf2Txt:
 
     def test_simple3(self):
         run("simple3.pdf")
+
+    def test_redirected_text_stdout(self):
+        """Preserve Unicode and pending output on a redirected legacy stream."""
+        sample = absolute_sample_path("simple3.pdf")
+        with redirect_stdout(StringIO()) as text:
+            pdf2txt.main([sample])
+        assert "あ" in text.getvalue()
+
+        buffer = BytesIO()
+        with TextIOWrapper(buffer, encoding="cp1252") as out, redirect_stdout(out):
+            out.write("before:")
+            pdf2txt.main([sample])
+            out.flush()
+            assert out.encoding == "cp1252"
+            assert buffer.getvalue() == b"before:" + text.getvalue().encode("utf-8")
 
     def test_sample_one_byte_identity_encode(self):
         run("sampleOneByteIdentityEncode.pdf")
