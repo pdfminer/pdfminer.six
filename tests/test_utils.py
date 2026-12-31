@@ -291,6 +291,12 @@ class TestApplyPngPredictor:
             ]
         )
         result = apply_png_predictor(12, 1, 3, 8, data)
-        assert result == bytes(
-            [10, 20, 30, 11, 22, 33, 5, 10, 15, 10, 20, 30, 12, 24, 36]
+        expected = (
+            bytes([10, 20, 30])
+            + bytes([11, 22, 33])
+            + bytes([5, 10, 15])
+            + bytes([10, 20, 30])
+            + bytes([12, 24, 36])
         )
+        assert result == expected
+
