@@ -4,6 +4,7 @@ output it to plain text, html, xml or tags.
 """
 
 import argparse
+import codecs
 import logging
 import sys
 from collections.abc import Container, Iterable
@@ -58,6 +59,16 @@ def extract_text(
         outfp: AnyIO = sys.stdout
         if sys.stdout.encoding is not None:
             codec = "utf-8"
+            # A redirected Windows text stream may use a legacy code page.
+            # Flush pending text before writing UTF-8 bytes to the same buffer.
+            if (
+                output_type == "text"
+                and hasattr(sys.stdout, "buffer")
+                and not sys.stdout.isatty()
+                and not codecs.lookup(sys.stdout.encoding).name.startswith("utf-")
+            ):
+                sys.stdout.flush()
+                outfp = sys.stdout.buffer
         for fname in files:
             with open(fname, "rb") as fp:
                 pdfminer.high_level.extract_text_to_fp(fp, **locals())
