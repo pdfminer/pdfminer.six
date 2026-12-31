@@ -164,11 +164,16 @@ def apply_png_predictor(
     if bitspercomponent not in [8, 1]:
         msg = f"Unsupported `bitspercomponent': {bitspercomponent}"
         raise PDFValueError(msg)
+    if colors <= 0 or columns <= 0:
+        msg = "Colors and Columns must be positive"
+        raise PDFValueError(msg)
 
     nbytes = colors * columns * bitspercomponent // 8
     bpp = colors * bitspercomponent // 8  # number of bytes per complete pixel
     buf = bytearray()
-    line_above = bytearray(columns)
+    # The prior row is only indexed within the data present, so do
+    # not allocate it from the declared Columns value alone.
+    line_above = bytearray(min(columns, len(data)))
     for scanline_i in range(0, len(data), nbytes + 1):
         filter_type = data[scanline_i]
         line_encoded = data[scanline_i + 1 : scanline_i + 1 + nbytes]
