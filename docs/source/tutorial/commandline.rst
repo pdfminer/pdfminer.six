@@ -39,3 +39,8 @@ dumppdf.py
 The :ref:`api_dumppdf` tool can be used to extract the internal structure from a
 PDF. This tool is primarily for debugging purposes, but that can be useful to
 anybody working with PDF's.
+
+A PDF byte string, such as a trailer ID, may contain bytes that XML 1.0 cannot
+represent. In that case, ``dumppdf.py`` writes the entire string in hexadecimal
+and sets ``encoding="hex"`` on the ``<string>`` element. Its ``size`` is the
+number of original bytes, not the number of hexadecimal digits.

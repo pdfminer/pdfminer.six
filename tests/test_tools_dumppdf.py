@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+from io import StringIO
+from xml.etree import ElementTree
 
 import pytest
 
@@ -20,6 +22,31 @@ def run(filename, options=None):
 
 
 class TestDumpPDF(unittest.TestCase):
+    def test_trailer_ids_parse_as_xml(self):
+        # The first ID in this file contains a legal newline; the second contains
+        # bytes (including 0x01) that cannot be represented in XML 1.0.
+        with TemporaryFilePath() as output:
+            dumppdf.main(["-o", output, absolute_sample_path("simple5.pdf")])
+            original, modified = ElementTree.parse(output).findall(
+                "dict/value/list/string"
+            )
+
+        self.assertEqual(original.attrib, {"size": "16"})
+        self.assertEqual(
+            original.text,
+            bytes.fromhex("2f51f6a3b10a31934b814987b8cbf021").decode("latin-1"),
+        )
+        self.assertEqual(modified.attrib, {"size": "16", "encoding": "hex"})
+        self.assertEqual(modified.text, "4489010a282f1677e54a1eaa6fd8b9a8")
+
+    def test_xml_safe_byte_strings_keep_their_representation(self):
+        out = StringIO()
+        dumppdf.dumpxml(out, b'\t\n\r&<"\xff')
+        self.assertEqual(
+            out.getvalue(),
+            '<string size="7">&#9;&#10;&#13;&#38;&#60;&#34;&#255;</string>',
+        )
+
     def test_simple1(self):
         run("simple1.pdf", "-t -a")
 

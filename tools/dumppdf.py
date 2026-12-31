@@ -34,6 +34,14 @@ def escape(s: str | bytes) -> str:
     return ESC_PAT.sub(lambda m: f"&#{ord(m.group(0))};", us)
 
 
+def _xml_byte_reference(match: re.Match[str]) -> str:
+    """Return a character reference for a byte representable in XML 1.0."""
+    value = ord(match[0])
+    if value < 0x20 and value not in (0x09, 0x0A, 0x0D):
+        raise ValueError("XML 1.0 does not permit this byte as a character reference")
+    return f"&#{value};"
+
+
 def dumpxml(out: TextIO, obj: object, codec: str | None = None) -> None:
     if obj is None:
         out.write("<null />")
@@ -58,7 +66,17 @@ def dumpxml(out: TextIO, obj: object, codec: str | None = None) -> None:
         return
 
     if isinstance(obj, (str, bytes)):
-        out.write(f'<string size="{len(obj)}">{escape(obj)}</string>')
+        if isinstance(obj, bytes):
+            try:
+                text = ESC_PAT.sub(_xml_byte_reference, obj.decode("latin-1"))
+            except ValueError:
+                out.write(
+                    f'<string size="{len(obj)}" encoding="hex">{obj.hex()}</string>'
+                )
+                return
+        else:
+            text = escape(obj)
+        out.write(f'<string size="{len(obj)}">{text}</string>')
         return
 
     if isinstance(obj, PDFStream):
