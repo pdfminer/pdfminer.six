@@ -299,4 +299,3 @@ class TestApplyPngPredictor:
             + bytes([12, 24, 36])
         )
         assert result == expected
-
