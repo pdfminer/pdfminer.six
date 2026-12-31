@@ -258,19 +258,37 @@ class TestApplyPngPredictor:
         assert result == bytes([1, 2, 3])
 
     @pytest.mark.parametrize(
-        ("colors", "columns"), [(0, 1), (1, 0), (-1, 1), (1, -1)]
+        ("colors", "columns"),
+        [(0, 1), (1, 0), (-1, 1), (1, -1)],
     )
     def test_non_positive_colors_or_columns(self, colors: int, columns: int) -> None:
         with pytest.raises(PDFValueError, match="Colors and Columns must be positive"):
             apply_png_predictor(12, colors, columns, 8, bytes([0, 1]))
 
     def test_normal_rows(self) -> None:
-        data = (
-            bytes([0, 10, 20, 30])  # None
-            + bytes([2, 1, 2, 3])  # Up
-            + bytes([1, 5, 5, 5])  # Sub
-            + bytes([3, 8, 10, 13])  # Average
-            + bytes([4, 2, 4, 6])  # Paeth
+        data = bytes(
+            [
+                0,
+                10,
+                20,
+                30,  # None
+                2,
+                1,
+                2,
+                3,  # Up
+                1,
+                5,
+                5,
+                5,  # Sub
+                3,
+                8,
+                10,
+                13,  # Average
+                4,
+                2,
+                4,
+                6,  # Paeth
+            ]
         )
         result = apply_png_predictor(12, 1, 3, 8, data)
         assert result == bytes(
