@@ -4,10 +4,11 @@ output it to plain text, html, xml or tags.
 """
 
 import argparse
+import io
 import logging
 import sys
 from collections.abc import Container, Iterable
-from typing import Any
+from typing import Any, BinaryIO
 
 import pdfminer.high_level
 from pdfminer.layout import LAParams
@@ -26,6 +27,14 @@ def float_or_disabled(x: str) -> float | None:
         return float(x)
     except ValueError as err:
         raise argparse.ArgumentTypeError(f"invalid float value: {x}") from err
+
+
+def open_input(fname: str) -> BinaryIO:
+    """Open a PDF file, or read it from stdin if the name is "-"."""
+    if fname == "-":
+        # Parsing needs a seekable file, which a pipe is not.
+        return io.BytesIO(sys.stdin.buffer.read())
+    return open(fname, "rb")
 
 
 def extract_text(
@@ -59,13 +68,13 @@ def extract_text(
         if sys.stdout.encoding is not None:
             codec = "utf-8"
         for fname in files:
-            with open(fname, "rb") as fp:
+            with open_input(fname) as fp:
                 pdfminer.high_level.extract_text_to_fp(fp, **locals())
     else:
         # Use context manager for file output, ensuring proper cleanup
         with open(outfile, "wb") as outfp:
             for fname in files:
-                with open(fname, "rb") as fp:
+                with open_input(fname) as fp:
                     pdfminer.high_level.extract_text_to_fp(fp, **locals())
 
 
@@ -76,7 +85,7 @@ def create_parser() -> argparse.ArgumentParser:
         type=str,
         default=None,
         nargs="+",
-        help="One or more paths to PDF files.",
+        help='One or more paths to PDF files. Or "-" to read from stdin.',
     )
 
     parser.add_argument(
