@@ -1,5 +1,7 @@
 import filecmp
 import os
+import subprocess
+import sys
 from shutil import rmtree
 from tempfile import mkdtemp
 
@@ -133,6 +135,20 @@ class TestPdf2Txt:
 
     def test_hocr_simple1(self):
         run("simple1.pdf", "-t hocr")
+
+    def test_stdin(self):
+        """Read the PDF from a pipe, which is not seekable
+
+        See https://github.com/pdfminer/pdfminer.six/issues/517
+        """
+        with open(absolute_sample_path("simple1.pdf"), "rb") as fp:
+            result = subprocess.run(
+                [sys.executable, "-m", "tools.pdf2txt", "-"],
+                input=fp.read(),
+                stdout=subprocess.PIPE,
+                check=True,
+            )
+        assert b"Hello" in result.stdout
 
 
 class TestDumpImages:
