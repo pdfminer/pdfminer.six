@@ -8,7 +8,7 @@ from pdfminer import settings
 from pdfminer.casting import safe_cmyk, safe_float, safe_int, safe_matrix, safe_rgb
 from pdfminer.cmapdb import CMap, CMapBase, CMapDB
 from pdfminer.pdfcolor import PREDEFINED_COLORSPACE, PDFColorSpace
-from pdfminer.pdfdevice import PDFDevice, PDFTextSeq
+from pdfminer.pdfdevice import PDFDevice
 from pdfminer.pdfexceptions import PDFException, PDFValueError
 from pdfminer.pdffont import (
     PDFCIDFont,
@@ -1275,7 +1275,7 @@ class PDFPageInterpreter:
             return
         self.device.render_string(
             self.textstate,
-            cast(PDFTextSeq, seq),
+            list_value(seq),
             self.graphicstate.ncs,
             self.graphicstate.copy(),
         )
