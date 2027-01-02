@@ -1134,6 +1134,15 @@ class PDFCIDFont(PDFFont):
         if "FontFile2" in descriptor:
             self.fontfile = stream_value(descriptor.get("FontFile2"))
             ttf = TrueTypeFont(self.basefont, BytesIO(self.fontfile.get_data()))
+        elif "FontFile3" in descriptor:
+            # PDF Reference 1.7 Section 5.8 (Table 5.23): FontFile3 format is
+            # identified by the stream's Subtype entry. OpenType uses an SFNT
+            # container whose cmap table TrueTypeFont can read; CFF subtypes
+            # (CIDFontType0C/Type1C) have no Unicode cmap table to extract.
+            self.fontfile = stream_value(descriptor.get("FontFile3"))
+            subtype = resolve1(self.fontfile.get("Subtype"))
+            if isinstance(subtype, PSLiteral) and literal_name(subtype) == "OpenType":
+                ttf = TrueTypeFont(self.basefont, BytesIO(self.fontfile.get_data()))
         self.unicode_map: UnicodeMap | None = None
         if "ToUnicode" in spec:
             if isinstance(spec["ToUnicode"], PDFStream):

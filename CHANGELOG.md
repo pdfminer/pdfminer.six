@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - Restore `cmap` and `cmap_clean` targets to `Makefile ([#1256](https://github.com/pdfminer/pdfminer.six/pull/1256))
 
+### Added
+
+- Handle `FontFile3` font descriptors in `PDFCIDFont`, storing the stream on `fontfile` and parsing `OpenType` cmap tables to build a `UnicodeMap` when `ToUnicode` is absent ([#748](https://github.com/pdfminer/pdfminer.six/issues/748))
+
 ### Fixed
 
 - Reproducibility issue when generating cmap `.json.gz` files ([#1242](https://github.com/pdfminer/pdfminer.six/pull/1242))
